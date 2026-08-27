@@ -1,121 +1,141 @@
 /**
- * Help & Public Heat Guide - Phase 1
- * Explains feels-like temperature, basic hydration tips, and emergency helplines
+ * HeatShield AI - Help & Support Screen
+ * Explains HeatShield metrics, interpretation guide, FAQs, and public health contacts
  */
 
-import React from 'react';
+import React, { useState } from 'react';
 import {
   HelpCircle,
-  Thermometer,
-  Droplets,
-  Sun,
+  Shield,
   PhoneCall,
-  ShieldAlert,
-  HeartPulse,
-  Clock,
+  Info,
+  ChevronDown,
+  ChevronUp,
+  Heart,
+  Droplets,
+  ExternalLink,
+  MessageSquare,
   Sparkles,
 } from 'lucide-react';
 
-export const HelpView: React.FC = () => {
+export const HelpView: React.FC<{ onNavigateToEmergency: () => void; onNavigateToScience: () => void }> = ({
+  onNavigateToEmergency,
+  onNavigateToScience,
+}) => {
+  const [openFaq, setOpenFaq] = useState<number | null>(0);
+
+  const faqs = [
+    {
+      q: 'How is HeatShield AI different from my phone’s default weather app?',
+      a: 'Standard weather apps show the shade air thermometer temperature. HeatShield AI calculates physiological heat strain on the human body by combining temperature with humidity (sweat evaporation barrier), direct solar radiant heat, wind cooling factor, and nocturnal recovery limits.',
+    },
+    {
+      q: 'What is the "Worst Period Today" and why does it matter?',
+      a: 'The worst period is the window of maximum solar irradiance combined with highest thermal index. Scheduling strenuous outdoor tasks outside this window significantly reduces heat stroke and cardiovascular exhaustion risk.',
+    },
+    {
+      q: 'What does "Night Recovery" mean?',
+      a: 'When nighttime temperatures stay above 25°C with high humidity, your core body temperature cannot cool down during sleep. This causes cumulative cardiovascular stress over consecutive hot nights.',
+    },
+    {
+      q: 'Where does the data come from?',
+      a: 'All meteorological and atmospheric measurements come directly from Open-Meteo API and Copernicus CAMS European atmospheric monitoring. No numbers are simulated or guessed.',
+    },
+    {
+      q: 'How should outdoor workers use this app?',
+      a: 'Outdoor workers should check the "Plan My Day" and "Safety Guide" tabs. On High or Extreme days, introduce mandatory 15-minute rest breaks in shade every 45 minutes and drink 1 cup of water every 20 minutes.',
+    },
+  ];
+
   return (
-    <div className="max-w-3xl mx-auto space-y-6 pb-12">
+    <div className="w-full max-w-4xl mx-auto space-y-6 pb-20 sm:pb-12">
       {/* Header */}
       <div>
-        <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
-          Help & Heat Guide
+        <div className="flex items-center gap-2.5 text-blue-600 mb-1">
+          <HelpCircle className="w-5 h-5" />
+          <span className="text-xs font-semibold uppercase tracking-wider">User Support & Guidance</span>
+        </div>
+        <h1 className="text-2xl sm:text-3xl font-semibold text-[#172033] tracking-tight">
+          Help & Support
         </h1>
-        <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-          Simple guidance on how to stay safe during hot weather and understanding heat measurements.
+        <p className="text-sm text-[#64748B] mt-1 font-normal">
+          Learn how to interpret heat risk, follow safety recommendations, and get assistance.
         </p>
       </div>
 
-      {/* Emergency Helplines Card */}
-      <div className="bg-gradient-to-br from-rose-50 to-amber-50 rounded-3xl border border-rose-200 p-6 shadow-sm space-y-4">
-        <div className="flex items-center gap-2 text-rose-800 font-bold text-sm">
-          <PhoneCall className="w-4 h-4 text-rose-600" />
-          <span>Emergency Support Helplines</span>
+      {/* Emergency Quick Banner */}
+      <div className="bg-rose-50 border border-rose-200 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-start gap-3">
+          <div className="p-2.5 rounded-xl bg-rose-600 text-white shrink-0">
+            <PhoneCall className="w-5 h-5" />
+          </div>
+          <div>
+            <h2 className="text-base font-semibold text-rose-900">Experiencing Heat Stroke Symptoms?</h2>
+            <p className="text-xs text-rose-700 mt-0.5">
+              Confusion, loss of consciousness, hot dry skin, or rapid pulse is a medical emergency.
+            </p>
+          </div>
+        </div>
+        <button
+          onClick={onNavigateToEmergency}
+          className="py-2.5 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold shadow-xs transition-colors self-start sm:self-auto shrink-0 cursor-pointer"
+        >
+          View Emergency Hotlines
+        </button>
+      </div>
+
+      {/* Frequently Asked Questions */}
+      <div className="bg-white rounded-2xl border border-[#DCE6F2] p-5 sm:p-6 shadow-xs space-y-4">
+        <div className="flex items-center gap-3 border-b border-[#DCE6F2] pb-3">
+          <div className="p-2 rounded-xl bg-blue-50 text-blue-600 border border-blue-100">
+            <MessageSquare className="w-4 h-4" />
+          </div>
+          <h2 className="text-base font-semibold text-[#172033]">Frequently Asked Questions</h2>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div className="bg-white/80 backdrop-blur rounded-2xl p-4 border border-rose-100 shadow-sm text-center">
-            <div className="text-2xl font-black text-rose-600">108</div>
-            <div className="text-xs font-bold text-slate-900 mt-0.5">Emergency Ambulance</div>
-            <div className="text-[11px] text-slate-500">For heat stroke & fainting</div>
-          </div>
-
-          <div className="bg-white/80 backdrop-blur rounded-2xl p-4 border border-rose-100 shadow-sm text-center">
-            <div className="text-2xl font-black text-amber-600">1077</div>
-            <div className="text-xs font-bold text-slate-900 mt-0.5">Disaster Management</div>
-            <div className="text-[11px] text-slate-500">District emergency control</div>
-          </div>
-
-          <div className="bg-white/80 backdrop-blur rounded-2xl p-4 border border-rose-100 shadow-sm text-center">
-            <div className="text-2xl font-black text-blue-600">14567</div>
-            <div className="text-xs font-bold text-slate-900 mt-0.5">Senior Citizen Care</div>
-            <div className="text-[11px] text-slate-500">National elder helpline</div>
-          </div>
+        <div className="divide-y divide-[#DCE6F2]">
+          {faqs.map((faq, idx) => {
+            const isOpen = openFaq === idx;
+            return (
+              <div key={idx} className="py-3.5">
+                <button
+                  onClick={() => setOpenFaq(isOpen ? null : idx)}
+                  className="w-full flex items-center justify-between text-left font-semibold text-sm text-[#172033] hover:text-blue-600 transition-colors cursor-pointer group"
+                >
+                  <span className="pr-4">{faq.q}</span>
+                  <div className="p-1 rounded-lg bg-slate-100 text-slate-500 group-hover:bg-blue-50 group-hover:text-blue-600 transition-all shrink-0">
+                    {isOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                  </div>
+                </button>
+                {isOpen && (
+                  <p className="text-xs sm:text-sm text-[#64748B] font-normal leading-relaxed mt-2.5 pt-1 pl-1">
+                    {faq.a}
+                  </p>
+                )}
+              </div>
+            );
+          })}
         </div>
       </div>
 
-      {/* FAQ Questions */}
-      <div className="space-y-4">
-        <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-2">
-          <div className="flex items-center gap-2 font-bold text-slate-900 text-sm sm:text-base">
-            <Thermometer className="w-4 h-4 text-rose-500" />
-            <span>What does "Feels Like" temperature mean?</span>
-          </div>
-          <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-            The <strong>Feels Like</strong> temperature (apparent temperature) reflects how hot the air actually feels to the human body. When humidity is high, sweat evaporates more slowly, making it feel much hotter and harder for your body to cool itself down compared to dry air.
+      {/* Scientific Transparency Card */}
+      <div className="bg-white rounded-2xl border border-[#DCE6F2] p-5 sm:p-6 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="space-y-1">
+          <h3 className="text-base font-semibold text-[#172033] flex items-center gap-2">
+            <Sparkles className="w-4 h-4 text-blue-600" />
+            <span>Biometeorological Transparency</span>
+          </h3>
+          <p className="text-xs text-[#64748B] max-w-xl">
+            HeatShield AI formulas are aligned with the World Health Organization (WHO), NOAA National Weather Service, and ISO 7243 industrial ergonomics standards.
           </p>
         </div>
 
-        <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-2">
-          <div className="flex items-center gap-2 font-bold text-slate-900 text-sm sm:text-base">
-            <Droplets className="w-4 h-4 text-blue-500" />
-            <span>How much water should I drink on hot days?</span>
-          </div>
-          <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-            Drink water frequently throughout the day, even before you feel thirsty. Aim for at least 2.5 to 3.5 liters of fluids daily. Carrying traditional fluids like lemon water (Nimbu Paani), coconut water, or buttermilk (Chaas) with a pinch of salt helps maintain electrolytes.
-          </p>
-        </div>
-
-        <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-2">
-          <div className="flex items-center gap-2 font-bold text-slate-900 text-sm sm:text-base">
-            <Clock className="w-4 h-4 text-amber-500" />
-            <span>What are the most dangerous hours of the day?</span>
-          </div>
-          <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-            Direct solar radiation and heat peak between <strong>11:30 AM and 4:30 PM</strong>. Try to finish outdoor chores, market visits, or strenuous workouts in the early morning (before 10:00 AM) or after sunset.
-          </p>
-        </div>
-
-        <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-2">
-          <div className="flex items-center gap-2 font-bold text-slate-900 text-sm sm:text-base">
-            <HeartPulse className="w-4 h-4 text-rose-600" />
-            <span>Recognizing Heat Exhaustion vs Heat Stroke</span>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 text-xs">
-            <div className="p-3 rounded-xl bg-amber-50/70 border border-amber-200 space-y-1">
-              <div className="font-bold text-amber-900">Heat Exhaustion (Warning)</div>
-              <ul className="list-disc list-inside text-amber-800 space-y-0.5">
-                <li>Heavy sweating & cool, pale skin</li>
-                <li>Dizziness or lightheadedness</li>
-                <li>Fast, weak pulse & nausea</li>
-                <li><strong>Action:</strong> Move to shade, drink water</li>
-              </ul>
-            </div>
-
-            <div className="p-3 rounded-xl bg-rose-50/80 border border-rose-200 space-y-1">
-              <div className="font-bold text-rose-900">Heat Stroke (Medical Emergency!)</div>
-              <ul className="list-disc list-inside text-rose-800 space-y-0.5">
-                <li>Very high body temp (&gt;40°C)</li>
-                <li>Red, hot, dry skin (no sweating)</li>
-                <li>Confusion or loss of consciousness</li>
-                <li><strong>Action:</strong> Call 108 immediately, apply ice</li>
-              </ul>
-            </div>
-          </div>
-        </div>
+        <button
+          onClick={onNavigateToScience}
+          className="py-2 px-4 rounded-xl bg-blue-50 border border-blue-200 hover:bg-blue-100 text-xs font-semibold text-blue-700 transition-colors self-start sm:self-auto shrink-0 cursor-pointer"
+        >
+          View Scientific Algorithms
+        </button>
       </div>
     </div>
   );

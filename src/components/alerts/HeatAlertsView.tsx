@@ -81,14 +81,18 @@ export const HeatAlertsView: React.FC<HeatAlertsViewProps> = ({ weatherData }) =
   }
 
   return (
-    <div className="max-w-3xl mx-auto space-y-6 pb-16">
+    <div className="w-full max-w-6xl mx-auto space-y-6 pb-20 sm:pb-12">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+      <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
+          <div className="flex items-center gap-2 text-blue-600 text-xs font-semibold uppercase tracking-wider mb-1">
+            <Bell className="w-4 h-4" />
+            <span>Public Health Advisories</span>
+          </div>
+          <h1 className="text-2xl sm:text-3xl font-semibold text-[#172033] tracking-tight">
             Heat Alerts & Advisories
           </h1>
-          <p className="text-xs sm:text-sm text-slate-500 font-normal mt-0.5">
+          <p className="text-xs sm:text-sm text-[#64748B] font-normal mt-0.5">
             Active thermal hazard warnings computed from live meteorological forecasts for {location.locationName}.
           </p>
         </div>
@@ -122,11 +126,11 @@ export const HeatAlertsView: React.FC<HeatAlertsViewProps> = ({ weatherData }) =
                     </div>
                     <div>
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-semibold text-base text-slate-900">
+                        <span className="font-semibold text-base text-[#172033]">
                           {alert.title}
                         </span>
                         <span
-                          className={`text-[10px] px-2.5 py-0.5 rounded-full font-medium uppercase ${
+                          className={`text-[10px] px-2.5 py-0.5 rounded-full font-semibold uppercase ${
                             isCritical
                               ? 'bg-rose-200 text-rose-900'
                               : 'bg-amber-200 text-amber-900'
@@ -135,27 +139,27 @@ export const HeatAlertsView: React.FC<HeatAlertsViewProps> = ({ weatherData }) =
                           {alert.severity}
                         </span>
                       </div>
-                      <div className="text-xs text-slate-500 font-medium mt-0.5">
+                      <div className="text-xs text-[#64748B] font-medium mt-0.5">
                         {alert.time}
                       </div>
                     </div>
                   </div>
                 </div>
 
-                <p className="text-xs sm:text-sm text-slate-700 leading-relaxed font-normal">
+                <p className="text-xs sm:text-sm text-[#172033] leading-relaxed font-normal">
                   {alert.detail}
                 </p>
               </div>
             );
           })
         ) : (
-          <div className="bg-white rounded-3xl border border-slate-200 p-8 text-center space-y-3 shadow-xs">
+          <div className="bg-white rounded-3xl border border-[#DCE6F2] p-8 text-center space-y-3 shadow-xs">
             <div className="w-12 h-12 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto">
               <ShieldCheck className="w-6 h-6" />
             </div>
             <div>
-              <h3 className="font-semibold text-base text-slate-900">No Hazardous Heat Warnings Active</h3>
-              <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto font-normal">
+              <h3 className="font-semibold text-base text-[#172033]">No Hazardous Heat Warnings Active</h3>
+              <p className="text-xs text-[#64748B] mt-1 max-w-sm mx-auto font-normal">
                 Current and forecasted thermal conditions are within safe operational limits.
               </p>
             </div>
@@ -164,10 +168,10 @@ export const HeatAlertsView: React.FC<HeatAlertsViewProps> = ({ weatherData }) =
       </div>
 
       {/* Notification Preferences Card */}
-      <div className="bg-white rounded-3xl border border-slate-200 p-6 sm:p-7 shadow-xs space-y-5">
-        <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
-          <Settings className="w-5 h-5 text-slate-700" />
-          <h3 className="text-base font-semibold text-slate-900">
+      <div className="bg-white rounded-3xl border border-[#DCE6F2] p-6 sm:p-7 shadow-xs space-y-5">
+        <div className="flex items-center gap-2 border-b border-[#DCE6F2] pb-3">
+          <Settings className="w-5 h-5 text-blue-600" />
+          <h3 className="text-base font-semibold text-[#172033]">
             Advisory Notification Preferences
           </h3>
         </div>
@@ -175,10 +179,10 @@ export const HeatAlertsView: React.FC<HeatAlertsViewProps> = ({ weatherData }) =
         <div className="space-y-4">
           <div className="flex items-center justify-between gap-3">
             <div>
-              <div className="font-semibold text-sm text-slate-900">
+              <div className="font-semibold text-sm text-[#172033]">
                 Morning Heat Risk Digest (7:00 AM)
               </div>
-              <p className="text-xs text-slate-500 font-normal">
+              <p className="text-xs text-[#64748B] font-normal">
                 Receive today's peak hazard window and expected duration before you leave home.
               </p>
             </div>
@@ -186,16 +190,16 @@ export const HeatAlertsView: React.FC<HeatAlertsViewProps> = ({ weatherData }) =
               type="checkbox"
               checked={morningSummaryEnabled}
               onChange={(e) => setMorningSummaryEnabled(e.target.checked)}
-              className="w-5 h-5 accent-rose-600 rounded cursor-pointer"
+              className="w-5 h-5 accent-blue-600 rounded cursor-pointer"
             />
           </div>
 
-          <div className="flex items-center justify-between gap-3 border-t border-slate-100 pt-3">
+          <div className="flex items-center justify-between gap-3 border-t border-[#DCE6F2] pt-3">
             <div>
-              <div className="font-semibold text-sm text-slate-900">
+              <div className="font-semibold text-sm text-[#172033]">
                 Severe & Extreme Heat Surge Alerts
               </div>
-              <p className="text-xs text-slate-500 font-normal">
+              <p className="text-xs text-[#64748B] font-normal">
                 Instant warnings when UTCI or WBGT values exceed dangerous cardiovascular thresholds.
               </p>
             </div>
@@ -203,16 +207,16 @@ export const HeatAlertsView: React.FC<HeatAlertsViewProps> = ({ weatherData }) =
               type="checkbox"
               checked={extremeAlertEnabled}
               onChange={(e) => setExtremeAlertEnabled(e.target.checked)}
-              className="w-5 h-5 accent-rose-600 rounded cursor-pointer"
+              className="w-5 h-5 accent-blue-600 rounded cursor-pointer"
             />
           </div>
 
-          <div className="flex items-center justify-between gap-3 border-t border-slate-100 pt-3">
+          <div className="flex items-center justify-between gap-3 border-t border-[#DCE6F2] pt-3">
             <div>
-              <div className="font-semibold text-sm text-slate-900">
+              <div className="font-semibold text-sm text-[#172033]">
                 Nighttime Thermal Recovery Alerts
               </div>
-              <p className="text-xs text-slate-500 font-normal">
+              <p className="text-xs text-[#64748B] font-normal">
                 Notifies you if night temperatures will remain above 26°C so you can ventilate sleeping areas.
               </p>
             </div>
@@ -220,7 +224,7 @@ export const HeatAlertsView: React.FC<HeatAlertsViewProps> = ({ weatherData }) =
               type="checkbox"
               checked={nightAlertEnabled}
               onChange={(e) => setNightAlertEnabled(e.target.checked)}
-              className="w-5 h-5 accent-rose-600 rounded cursor-pointer"
+              className="w-5 h-5 accent-blue-600 rounded cursor-pointer"
             />
           </div>
         </div>
@@ -228,7 +232,7 @@ export const HeatAlertsView: React.FC<HeatAlertsViewProps> = ({ weatherData }) =
         <div className="pt-2 flex items-center justify-between">
           <button
             onClick={handleSavePreferences}
-            className="py-2.5 px-5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs shadow-xs transition-all cursor-pointer"
+            className="py-2.5 px-5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs shadow-xs transition-all cursor-pointer"
           >
             Save Preferences
           </button>

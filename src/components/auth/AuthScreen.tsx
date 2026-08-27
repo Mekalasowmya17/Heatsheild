@@ -60,7 +60,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthSuccess, onSkip })
       case 'auth/email-already-in-use':
         return 'An account with this email already exists. You can sign in below instead.';
       case 'auth/operation-not-allowed':
-        return 'Email/Password authentication is disabled. Please use "Continue with Google" or "Continue as Guest" below.';
+        return 'Email/Password sign-up is not enabled in Firebase for this project. Please use "Continue with Google" or "Instant Access" below.';
       case 'auth/weak-password':
         return 'Password should be at least 6 characters long.';
       case 'auth/network-request-failed':
@@ -110,12 +110,12 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthSuccess, onSkip })
       await initializeUserProfile(user.uid, null, 'Guest User');
       onAuthSuccess(user.uid, null);
     } catch (error: any) {
-      console.error('Guest sign-in error:', error);
-      // Fallback: If anonymous auth is disabled on project, allow onSkip
+      console.warn('Anonymous sign-in unavailable, proceeding with guest access:', error);
+      // Fallback: If anonymous auth is disabled on project, allow onSkip or guest session
       if (onSkip) {
         onSkip();
       } else {
-        setErrorMessage('Could not sign in as guest. Please use Google Sign-In.');
+        onAuthSuccess('guest-' + Date.now(), null);
       }
     } finally {
       setGuestLoading(false);
@@ -248,7 +248,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthSuccess, onSkip })
               type="button"
               onClick={handleGoogleSignIn}
               disabled={googleLoading || guestLoading || loading}
-              className="w-full py-2.5 px-4 rounded-xl border border-[#DCE6F2] bg-white hover:bg-slate-50 text-[#172033] font-medium text-xs shadow-xs transition-all flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-60"
+              className="w-full py-2.5 px-4 rounded-xl border border-blue-200 bg-white hover:bg-blue-50/50 text-[#172033] font-semibold text-xs shadow-xs transition-all flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-60 relative group"
             >
               {googleLoading ? (
                 <>
@@ -257,7 +257,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthSuccess, onSkip })
                 </>
               ) : (
                 <>
-                  <svg className="w-4 h-4" viewBox="0 0 24 24">
+                  <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24">
                     <path
                       fill="#4285F4"
                       d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
@@ -276,6 +276,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthSuccess, onSkip })
                     />
                   </svg>
                   <span>Continue with Google</span>
+                  <span className="ml-auto text-[10px] uppercase font-bold tracking-wider px-1.5 py-0.5 rounded bg-blue-100 text-blue-800">
+                    Recommended
+                  </span>
                 </>
               )}
             </button>
@@ -285,16 +288,16 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthSuccess, onSkip })
               type="button"
               onClick={onSkip || handleGuestSignIn}
               disabled={googleLoading || guestLoading || loading}
-              className="w-full py-2.5 px-4 rounded-xl border border-blue-200 bg-[#EFF6FF] hover:bg-blue-100 text-blue-700 font-medium text-xs transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+              className="w-full py-2.5 px-4 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 font-medium text-xs transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
             >
               {guestLoading ? (
                 <>
-                  <Loader2 className="w-3.5 h-3.5 text-blue-600 animate-spin" />
+                  <Loader2 className="w-3.5 h-3.5 text-slate-600 animate-spin" />
                   <span>Entering HeatShield...</span>
                 </>
               ) : (
                 <>
-                  <UserCheck className="w-3.5 h-3.5 text-blue-600" />
+                  <UserCheck className="w-3.5 h-3.5 text-slate-600" />
                   <span>Instant Access (Explore Dashboard)</span>
                 </>
               )}
@@ -306,7 +309,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthSuccess, onSkip })
               <div className="w-full border-t border-[#DCE6F2]"></div>
             </div>
             <div className="relative flex justify-center text-xs uppercase">
-              <span className="bg-white px-2 text-[#64748B] font-medium text-[11px]">Or use email</span>
+              <span className="bg-white px-2 text-[#64748B] font-medium text-[11px]">Or sign in with email</span>
             </div>
           </div>
 
@@ -373,11 +376,44 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthSuccess, onSkip })
 
           {/* Feedback messages */}
           {errorMessage && (
-            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 space-y-2 text-xs text-rose-700">
+            <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 space-y-2.5 text-xs text-rose-800">
               <div className="flex items-start gap-2">
                 <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
-                <span className="font-normal">{errorMessage}</span>
+                <div className="space-y-1">
+                  <p className="font-semibold text-rose-900">
+                    {errorCode === 'auth/operation-not-allowed' ? 'Email Authentication Unavailable' : 'Authentication Notice'}
+                  </p>
+                  <p className="font-normal text-rose-700 leading-relaxed">{errorMessage}</p>
+                </div>
               </div>
+
+              {errorCode === 'auth/operation-not-allowed' && (
+                <div className="pt-2 border-t border-rose-200/60 flex flex-col sm:flex-row gap-2">
+                  <button
+                    type="button"
+                    onClick={handleGoogleSignIn}
+                    disabled={googleLoading}
+                    className="flex-1 py-1.5 px-3 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs flex items-center justify-center gap-1.5 shadow-xs cursor-pointer transition-colors"
+                  >
+                    {googleLoading ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <>
+                        <span>Use Google Sign-In</span>
+                        <ArrowRight className="w-3 h-3" />
+                      </>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onSkip || handleGuestSignIn}
+                    disabled={guestLoading}
+                    className="py-1.5 px-3 rounded-lg bg-white border border-rose-200 text-rose-800 hover:bg-rose-100 font-medium text-xs flex items-center justify-center gap-1 cursor-pointer transition-colors"
+                  >
+                    <span>Continue as Guest</span>
+                  </button>
+                </div>
+              )}
             </div>
           )}
 

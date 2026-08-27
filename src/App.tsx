@@ -1,21 +1,14 @@
 /**
- * HeatShield AI - Human Heat-Health Application
- * Core Philosophy: "WEATHER IS THE INPUT. HUMAN HEALTH IMPACT IS THE PRODUCT."
+ * HeatShield AI - Main Application Component
  * 
- * Target User: General Public
- * Visual Style: Clean Light Blue + White (#2563EB, #EFF6FF, #F7FAFC, #FFFFFF, #172033)
+ * Strict GPS-First Location Architecture
+ * "KNOW THE HEAT. STAY SAFE."
+ * SINGLE SOURCE OF TRUTH: (latitude, longitude) → Real Weather API → Physiological Heat Stress Model
  */
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { onAuthStateChanged, signOut, User as FirebaseUser } from 'firebase/auth';
 import { auth } from './lib/firebase';
-import {
-  CompleteWeatherData,
-  SavedLocationItem,
-  UserLocation,
-  UserProfileData,
-} from './types/weather';
-import { fetchRealWeather } from './services/openMeteoService';
 import {
   getUserProfile,
   initializeUserProfile,
@@ -23,18 +16,21 @@ import {
   addSavedLocation,
   removeSavedLocation,
 } from './services/userService';
+import { fetchRealWeather, reverseGeocode } from './services/openMeteoService';
 import { saveHeatRecord } from './services/historyService';
+import { CompleteWeatherData, SavedLocationItem, UserLocation, UserProfileData } from './types/weather';
 
-// Public Feature Views
-import { AuthScreen } from './components/auth/AuthScreen';
+// Layout & Core Screens
 import { Header } from './components/layout/Header';
+import { Sidebar } from './components/layout/Sidebar';
+import { AuthScreen } from './components/auth/AuthScreen';
 import { HumanHeatHomeView } from './components/home/HumanHeatHomeView';
 import { HeatForecastView } from './components/forecast/HeatForecastView';
 import { HeatMapView } from './components/map/HeatMapView';
 import { PlanMyDayView } from './components/plan/PlanMyDayView';
+import { SavedLocationsView } from './components/saved/SavedLocationsView';
 import { NearbyCoolingHelpView } from './components/nearby/NearbyCoolingHelpView';
 import { HeatAlertsView } from './components/alerts/HeatAlertsView';
-import { SavedLocationsView } from './components/saved/SavedLocationsView';
 import { HeatAndBodyView } from './components/body/HeatAndBodyView';
 import { SafetyGuideView } from './components/safety/SafetyGuideView';
 import { WhoNeedsCareView } from './components/care/WhoNeedsCareView';
@@ -46,22 +42,13 @@ import { RealHeatInsightsView } from './components/insights/RealHeatInsightsView
 import { EmergencyHelpView } from './components/emergency/EmergencyHelpView';
 import { DataAndScienceView } from './components/science/DataAndScienceView';
 import { UserProfileView } from './components/profile/UserProfileView';
+import { SettingsView } from './components/settings/SettingsView';
+import { HelpView } from './components/help/HelpView';
 
-// Modals
+// Modals & Icons
 import { LocationSetupModal } from './components/location/LocationSetupModal';
 import { DataAndScienceModal } from './components/help/DataAndScienceModal';
-import { Flame, X } from 'lucide-react';
-
-const DEFAULT_INITIAL_LOCATION: UserLocation = {
-  latitude: 17.385,
-  longitude: 78.4867,
-  locationName: 'Hyderabad, Telangana, India',
-  city: 'Hyderabad',
-  state: 'Telangana',
-  country: 'India',
-  source: 'search',
-  timestamp: new Date().toISOString(),
-};
+import { X, Navigation, Search, MapPin, AlertCircle, Shield, Compass, Loader2 } from 'lucide-react';
 
 export function App() {
   // Authentication State
@@ -69,15 +56,21 @@ export function App() {
   const [authChecking, setAuthChecking] = useState<boolean>(true);
   const [showAuthModal, setShowAuthModal] = useState<boolean>(false);
 
-  // User Profile & Location State
+  // User Profile & Location State (NO DEFAULT HARDCODED LOCATION)
   const [userProfile, setUserProfile] = useState<UserProfileData | null>(null);
-  const [activeLocation, setActiveLocation] = useState<UserLocation>(() => {
+  const [activeLocation, setActiveLocation] = useState<UserLocation | null>(() => {
     try {
       const cached = localStorage.getItem('heatshield_active_loc');
-      if (cached) return JSON.parse(cached);
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (parsed && typeof parsed.latitude === 'number' && typeof parsed.longitude === 'number') {
+          return parsed;
+        }
+      }
     } catch (e) {}
-    return DEFAULT_INITIAL_LOCATION;
+    return null;
   });
+
   const [savedLocations, setSavedLocations] = useState<SavedLocationItem[]>(() => {
     try {
       const cached = localStorage.getItem('heatshield_saved_places');
@@ -86,11 +79,17 @@ export function App() {
     return [];
   });
 
-  // Navigation Tabs (Public-friendly names)
+  // Navigation & UI State
   const [activeTab, setActiveTab] = useState<string>('home');
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState<boolean>(false);
   const [showLocationModal, setShowLocationModal] = useState<boolean>(false);
   const [isOnboardingLocation, setIsOnboardingLocation] = useState<boolean>(false);
   const [showDataScienceModal, setShowDataScienceModal] = useState<boolean>(false);
+
+  // User preferences
+  const [tempUnit, setTempUnit] = useState<'C' | 'F'>(() => {
+    return (localStorage.getItem('heatshield_temp_unit') as 'C' | 'F') || 'C';
+  });
 
   // Weather Data State (100% Real Open-Meteo Data)
   const [weatherData, setWeatherData] = useState<CompleteWeatherData | null>(null);
@@ -149,7 +148,7 @@ export function App() {
         if (data.analysis && data.daily.length > 0) {
           saveHeatRecord({
             date: data.daily[0].date,
-            locationName: loc.locationName,
+            locationName: loc.locality || loc.locationName,
             latitude: loc.latitude,
             longitude: loc.longitude,
             maxTemperature: data.daily[0].temperatureMax,
@@ -159,8 +158,10 @@ export function App() {
           });
         }
       } catch (err: any) {
-        console.error('Open-Meteo Weather Fetch Error:', err);
-        setWeatherError('Weather information is temporarily unavailable. Please try again.');
+        console.error('Error fetching real weather:', err);
+        setWeatherError(
+          'Unable to retrieve real meteorological stream. Please check your connection and tap refresh.'
+        );
       } finally {
         setIsLoadingWeather(false);
         setIsRefreshingWeather(false);
@@ -169,83 +170,174 @@ export function App() {
     []
   );
 
+  // Load weather when activeLocation changes
   useEffect(() => {
     if (activeLocation) {
       loadWeatherData(activeLocation);
+    } else {
+      setWeatherData(null);
     }
   }, [activeLocation, loadWeatherData]);
 
-  // 3. Auto-refresh weather every 15 minutes
+  // Request live GPS coordinates directly with High Accuracy
+  const requestGpsLocation = useCallback(async () => {
+    if (!navigator.geolocation) {
+      console.warn('[HeatShield Location] Geolocation is not supported by your browser.');
+      setShowLocationModal(true);
+      return;
+    }
+
+    setIsLoadingWeather(true);
+    setWeatherData(null); // Clear previous weather to ensure no old data is shown
+    console.log('[HeatShield Location] GPS permission: requesting...');
+
+    navigator.geolocation.getCurrentPosition(
+      async (position) => {
+        const { latitude, longitude, accuracy } = position.coords;
+        console.log('[HeatShield Location] GPS permission: granted');
+        console.log('[HeatShield Location] Latitude:', latitude);
+        console.log('[HeatShield Location] Longitude:', longitude);
+        console.log('[HeatShield Location] Accuracy (m):', accuracy);
+
+        try {
+          const geoInfo = await reverseGeocode(latitude, longitude);
+          const newLocation: UserLocation = {
+            latitude,
+            longitude,
+            locationName: geoInfo.locationName,
+            locality: geoInfo.locality,
+            district: geoInfo.district,
+            mandal: geoInfo.mandal,
+            subdistrict: geoInfo.subdistrict,
+            city: geoInfo.city,
+            state: geoInfo.state,
+            country: geoInfo.country || 'India',
+            accuracy,
+            source: 'gps',
+            timestamp: new Date().toISOString(),
+          };
+
+          setActiveLocation(newLocation);
+          setShowLocationModal(false);
+          setIsOnboardingLocation(false);
+
+          try {
+            localStorage.setItem('heatshield_active_loc', JSON.stringify(newLocation));
+          } catch (e) {}
+
+          if (currentUser) {
+            await saveUserActiveLocation(currentUser.uid, newLocation);
+          }
+        } catch (err) {
+          console.error('[HeatShield Location] Error reverse geocoding GPS coordinates:', err);
+          const fallbackLocation: UserLocation = {
+            latitude,
+            longitude,
+            locationName: `${latitude.toFixed(4)}°N, ${longitude.toFixed(4)}°E`,
+            locality: 'Live GPS Location',
+            city: 'Live Coordinates',
+            country: 'India',
+            accuracy,
+            source: 'gps',
+            timestamp: new Date().toISOString(),
+          };
+          setActiveLocation(fallbackLocation);
+          setShowLocationModal(false);
+          setIsOnboardingLocation(false);
+        } finally {
+          setIsLoadingWeather(false);
+        }
+      },
+      (error) => {
+        console.warn('[HeatShield Location] GPS error:', error);
+        setIsLoadingWeather(false);
+        // If GPS fails on initial attempt, open setup modal to prompt user
+        setIsOnboardingLocation(true);
+        setShowLocationModal(true);
+      },
+      {
+        enableHighAccuracy: true,
+        timeout: 15000,
+        maximumAge: 0,
+      }
+    );
+  }, [currentUser]);
+
+  // If user opens the app and has no active location stored, show onboarding modal
   useEffect(() => {
-    if (!activeLocation) return;
-    const interval = setInterval(() => {
-      loadWeatherData(activeLocation, true);
-    }, 15 * 60 * 1000);
+    try {
+      const cached = localStorage.getItem('heatshield_active_loc');
+      if (!cached) {
+        setIsOnboardingLocation(true);
+        setShowLocationModal(true);
+      }
+    } catch (e) {}
+  }, []);
 
-    return () => clearInterval(interval);
-  }, [activeLocation, loadWeatherData]);
-
-  // 4. Handle Location Selection
+  // 3. Handle Location Selected from Search or Map
   const handleLocationSelected = async (newLocation: UserLocation) => {
     setActiveLocation(newLocation);
-    try {
-      localStorage.setItem('heatshield_active_loc', JSON.stringify(newLocation));
-    } catch (e) {}
     setShowLocationModal(false);
     setIsOnboardingLocation(false);
 
+    try {
+      localStorage.setItem('heatshield_active_loc', JSON.stringify(newLocation));
+    } catch (e) {}
+
     if (currentUser) {
-      try {
-        await saveUserActiveLocation(currentUser.uid, newLocation);
-      } catch (err) {
-        console.error('Failed to persist location to Firestore:', err);
-      }
+      await saveUserActiveLocation(currentUser.uid, newLocation);
     }
   };
 
-  // 5. Handle Bookmarking Places
-  const handleSaveLocationBookmark = async (loc: UserLocation) => {
+  // 4. Handle Saving / Bookmarking a Location
+  const handleSaveLocationBookmark = async () => {
+    if (!activeLocation) return;
+
     const newItem: SavedLocationItem = {
-      id: `${loc.latitude.toFixed(4)}_${loc.longitude.toFixed(4)}_${Date.now()}`,
-      latitude: loc.latitude,
-      longitude: loc.longitude,
-      locationName: loc.locationName,
-      city: loc.city,
-      state: loc.state,
-      country: loc.country,
+      id: `${activeLocation.latitude.toFixed(4)}_${activeLocation.longitude.toFixed(4)}`,
+      locationName: activeLocation.locality || activeLocation.locationName,
+      locality: activeLocation.locality,
+      district: activeLocation.district,
+      latitude: activeLocation.latitude,
+      longitude: activeLocation.longitude,
+      state: activeLocation.state,
+      country: activeLocation.country,
       addedAt: new Date().toISOString(),
     };
 
-    const exists = savedLocations.some(
-      (s) => Math.abs(s.latitude - loc.latitude) < 0.01 && Math.abs(s.longitude - loc.longitude) < 0.01
-    );
-    if (!exists) {
-      const updated = [...savedLocations, newItem];
-      setSavedLocations(updated);
-      try {
-        localStorage.setItem('heatshield_saved_places', JSON.stringify(updated));
-      } catch (e) {}
-      if (currentUser) {
-        await addSavedLocation(currentUser.uid, newItem);
-      }
+    const alreadyExists = savedLocations.some((s) => s.id === newItem.id);
+    if (alreadyExists) return;
+
+    const updated = [newItem, ...savedLocations];
+    setSavedLocations(updated);
+    try {
+      localStorage.setItem('heatshield_saved_places', JSON.stringify(updated));
+    } catch (e) {}
+
+    if (currentUser) {
+      await addSavedLocation(currentUser.uid, newItem);
     }
   };
 
+  // 5. Select from Saved Locations List
   const handleSelectSavedLocation = (item: SavedLocationItem) => {
-    const newLoc: UserLocation = {
+    const loc: UserLocation = {
       latitude: item.latitude,
       longitude: item.longitude,
       locationName: item.locationName,
-      city: item.city,
+      locality: item.locality || item.locationName,
+      district: item.district,
+      city: item.locality || item.locationName.split(',')[0],
       state: item.state,
       country: item.country,
       source: 'saved',
       timestamp: new Date().toISOString(),
     };
-    handleLocationSelected(newLoc);
+    handleLocationSelected(loc);
     setActiveTab('home');
   };
 
+  // Remove Saved Location
   const handleRemoveSavedLocation = async (item: SavedLocationItem) => {
     const updated = savedLocations.filter((s) => s.id !== item.id);
     setSavedLocations(updated);
@@ -273,8 +365,8 @@ export function App() {
     activeLocation &&
     savedLocations.some(
       (s) =>
-        Math.abs(s.latitude - activeLocation.latitude) < 0.01 &&
-        Math.abs(s.longitude - activeLocation.longitude) < 0.01
+        Math.abs(s.latitude - activeLocation.latitude) < 0.005 &&
+        Math.abs(s.longitude - activeLocation.longitude) < 0.005
     );
 
   // Check count of active high-risk alerts
@@ -286,169 +378,282 @@ export function App() {
       : 0;
 
   return (
-    <div className="min-h-screen bg-[#F7FAFC] text-[#172033] font-sans flex flex-col selection:bg-blue-600 selection:text-white">
-      {/* Top Application Header with Primary Navigation & More Menu */}
-      <Header
+    <div className="min-h-screen bg-[#F7FAFC] text-[#172033] font-sans flex selection:bg-blue-600 selection:text-white">
+      {/* Desktop Full-Height Sidebar & Mobile Navigation Drawer */}
+      <Sidebar
         activeTab={activeTab}
-        onSelectTab={(tab) => setActiveTab(tab)}
-        activeLocation={activeLocation}
-        onChangeLocationClick={() => {
-          setIsOnboardingLocation(false);
-          setShowLocationModal(true);
+        onSelectTab={(tab) => {
+          setActiveTab(tab);
+          setIsMobileMenuOpen(false);
         }}
-        onRefreshClick={() => loadWeatherData(activeLocation, true)}
-        isRefreshing={isRefreshingWeather}
         alertCount={alertCount}
+        isOpenOnMobile={isMobileMenuOpen}
+        onCloseMobile={() => setIsMobileMenuOpen(false)}
         currentUser={currentUser}
         onOpenAuth={() => setShowAuthModal(true)}
       />
 
-      {/* Main Content View Switcher */}
-      <main className="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 py-6 pb-20 sm:pb-8">
-        {/* 1. Home */}
-        {activeTab === 'home' && (
-          <HumanHeatHomeView
-            weatherData={weatherData}
-            isLoading={isLoadingWeather}
-            isRefreshing={isRefreshingWeather}
-            error={weatherError}
-            onRefresh={() => loadWeatherData(activeLocation, true)}
-            onChangeLocation={() => {
-              setIsOnboardingLocation(false);
-              setShowLocationModal(true);
-            }}
-            onNavigateToForecast={() => setActiveTab('forecast')}
-            onNavigateToMap={() => setActiveTab('map')}
-            onSaveLocationBookmark={handleSaveLocationBookmark}
-            isBookmarked={!!isCurrentLocationBookmarked}
-            onOpenDataScience={() => setActiveTab('science')}
-          />
-        )}
+      {/* Main Full-Width Application Area */}
+      <div className="flex-1 flex flex-col min-w-0 min-h-screen">
+        {/* Top Application Header */}
+        <Header
+          activeTab={activeTab}
+          onSelectTab={(tab) => setActiveTab(tab)}
+          activeLocation={activeLocation}
+          weatherData={weatherData}
+          onChangeLocationClick={() => {
+            setIsOnboardingLocation(false);
+            setShowLocationModal(true);
+          }}
+          onRefreshClick={activeLocation ? () => loadWeatherData(activeLocation, true) : undefined}
+          isRefreshing={isRefreshingWeather}
+          alertCount={alertCount}
+          currentUser={currentUser}
+          onOpenAuth={() => setShowAuthModal(true)}
+          onOpenMobileMenu={() => setIsMobileMenuOpen(true)}
+          tempUnit={tempUnit}
+        />
 
-        {/* 2. Heat Forecast */}
-        {activeTab === 'forecast' && (
-          <HeatForecastView
-            weatherData={weatherData}
-            onChangeLocation={() => {
-              setIsOnboardingLocation(false);
-              setShowLocationModal(true);
-            }}
-          />
-        )}
+        {/* Main Content View Switcher */}
+        <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 pb-24 lg:pb-12">
+          {/* If no location is selected yet, show clean dedicated prompt */}
+          {!activeLocation && (
+            <div className="max-w-xl mx-auto my-8 p-6 sm:p-8 bg-white rounded-3xl border border-[#DCE6F2] shadow-xs text-center space-y-6">
+              <div className="w-16 h-16 rounded-3xl bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-600 mx-auto shadow-xs">
+                <Compass className="w-8 h-8 animate-pulse" />
+              </div>
 
-        {/* 3. Heat Map */}
-        {activeTab === 'map' && (
-          <HeatMapView
-            weatherData={weatherData}
-            onSelectLocation={handleLocationSelected}
-          />
-        )}
+              <div className="space-y-2">
+                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-50 border border-blue-200 text-blue-800 text-xs font-bold">
+                  <Shield className="w-3.5 h-3.5 text-blue-600" />
+                  <span>KNOW THE HEAT. STAY SAFE.</span>
+                </div>
+                <h2 className="text-xl sm:text-2xl font-bold text-[#172033]">
+                  Allow HeatShield to use your location
+                </h2>
+                <p className="text-xs sm:text-sm text-[#64748B] max-w-md mx-auto">
+                  HeatShield computes real human physiological heat stress, WBGT, and thermal recovery from the actual environmental conditions around your exact coordinates.
+                </p>
+              </div>
 
-        {/* 4. Plan My Day */}
-        {activeTab === 'plan' && (
-          <PlanMyDayView
-            weatherData={weatherData}
-            onNavigateToForecast={() => setActiveTab('forecast')}
-            onNavigateToSafety={() => setActiveTab('safety')}
-          />
-        )}
+              <div className="space-y-2.5 pt-2 max-w-sm mx-auto">
+                <button
+                  id="btn-onboarding-use-gps"
+                  onClick={requestGpsLocation}
+                  disabled={isLoadingWeather}
+                  className="w-full py-3 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 active:scale-[0.99] text-white font-bold text-sm shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                >
+                  {isLoadingWeather ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>Detecting high-accuracy GPS...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Navigation className="w-4 h-4" />
+                      <span>Use My Current Location</span>
+                    </>
+                  )}
+                </button>
 
-        {/* 5. Nearby Cooling & Emergency Care */}
-        {activeTab === 'nearby' && (
-          <NearbyCoolingHelpView weatherData={weatherData} />
-        )}
+                <button
+                  id="btn-onboarding-choose-manual"
+                  onClick={() => {
+                    setIsOnboardingLocation(false);
+                    setShowLocationModal(true);
+                  }}
+                  className="w-full py-2.5 px-4 rounded-xl bg-white hover:bg-slate-50 border border-[#DCE6F2] text-[#172033] font-semibold text-xs transition-colors cursor-pointer"
+                >
+                  Choose Location Manually
+                </button>
+              </div>
 
-        {/* 6. Alerts */}
-        {activeTab === 'alerts' && (
-          <HeatAlertsView weatherData={weatherData} />
-        )}
+              <div className="pt-2 text-[11px] text-[#94A3B8] border-t border-slate-100 flex items-center justify-center gap-1.5">
+                <MapPin className="w-3.5 h-3.5 text-blue-600" />
+                <span>No hardcoded or approximate city fallbacks. 100% genuine meteorological data.</span>
+              </div>
+            </div>
+          )}
 
-        {/* 7. Heat & Your Body */}
-        {activeTab === 'body' && (
-          <HeatAndBodyView
-            onNavigateToEmergency={() => setActiveTab('emergency')}
-          />
-        )}
+          {/* 1. Home */}
+          {activeLocation && activeTab === 'home' && (
+            <HumanHeatHomeView
+              weatherData={weatherData}
+              isLoading={isLoadingWeather}
+              isRefreshing={isRefreshingWeather}
+              error={weatherError}
+              onRefresh={() => loadWeatherData(activeLocation, true)}
+              onChangeLocation={() => {
+                setIsOnboardingLocation(false);
+                setShowLocationModal(true);
+              }}
+              onRequestGps={requestGpsLocation}
+              onNavigateToForecast={() => setActiveTab('forecast')}
+              onNavigateToMap={() => setActiveTab('map')}
+              onNavigateToPlan={() => setActiveTab('plan')}
+              onSaveLocationBookmark={handleSaveLocationBookmark}
+              isBookmarked={!!isCurrentLocationBookmarked}
+              onOpenDataScience={() => setActiveTab('science')}
+              tempUnit={tempUnit}
+            />
+          )}
 
-        {/* 8. Safety Guide */}
-        {activeTab === 'safety' && (
-          <SafetyGuideView weatherData={weatherData} />
-        )}
+          {/* 2. Heat Forecast */}
+          {activeLocation && activeTab === 'forecast' && (
+            <HeatForecastView
+              weatherData={weatherData}
+              onChangeLocation={() => {
+                setIsOnboardingLocation(false);
+                setShowLocationModal(true);
+              }}
+              tempUnit={tempUnit}
+            />
+          )}
 
-        {/* 9. Who Needs Extra Care */}
-        {activeTab === 'care' && (
-          <WhoNeedsCareView weatherData={weatherData} />
-        )}
+          {/* 3. Heat Map */}
+          {activeLocation && activeTab === 'map' && (
+            <HeatMapView
+              weatherData={weatherData}
+              onSelectLocation={handleLocationSelected}
+            />
+          )}
 
-        {/* 10. Heat Trend */}
-        {activeTab === 'trend' && (
-          <HeatTrendView
-            weatherData={weatherData}
-            onNavigateToForecast={() => setActiveTab('forecast')}
-          />
-        )}
+          {/* 4. Plan My Day */}
+          {activeLocation && activeTab === 'plan' && (
+            <PlanMyDayView
+              weatherData={weatherData}
+              onNavigateToForecast={() => setActiveTab('forecast')}
+              onNavigateToSafety={() => setActiveTab('safety')}
+            />
+          )}
 
-        {/* 11. Night Recovery */}
-        {activeTab === 'recovery' && (
-          <NightRecoveryView weatherData={weatherData} />
-        )}
+          {/* 5. Nearby Cooling & Emergency Care */}
+          {activeLocation && activeTab === 'nearby' && (
+            <NearbyCoolingHelpView weatherData={weatherData} />
+          )}
 
-        {/* 12. Your Heat History */}
-        {activeTab === 'history' && (
-          <HeatHistoryView weatherData={weatherData} />
-        )}
+          {/* 6. Alerts */}
+          {activeLocation && activeTab === 'alerts' && (
+            <HeatAlertsView weatherData={weatherData} />
+          )}
 
-        {/* 13. My Heat Profile */}
-        {activeTab === 'my-profile' && (
-          <PersonalHeatProfileView />
-        )}
+          {/* 7. Heat & Your Body */}
+          {activeTab === 'body' && (
+            <HeatAndBodyView
+              onNavigateToEmergency={() => setActiveTab('emergency')}
+            />
+          )}
 
-        {/* 14. Key Insights */}
-        {activeTab === 'insights' && (
-          <RealHeatInsightsView
-            weatherData={weatherData}
-            onNavigateToPlan={() => setActiveTab('plan')}
-          />
-        )}
+          {/* 8. Safety Guide */}
+          {activeTab === 'safety' && (
+            <SafetyGuideView weatherData={weatherData} />
+          )}
 
-        {/* 15. Emergency Help */}
-        {activeTab === 'emergency' && (
-          <EmergencyHelpView />
-        )}
+          {/* 9. Who Needs Extra Care */}
+          {activeTab === 'care' && (
+            <WhoNeedsCareView weatherData={weatherData} />
+          )}
 
-        {/* 16. Saved Places */}
-        {activeTab === 'saved' && (
-          <SavedLocationsView
-            savedLocations={savedLocations}
-            activeLocation={activeLocation}
-            onSelectSavedLocation={handleSelectSavedLocation}
-            onRemoveSavedLocation={handleRemoveSavedLocation}
-            onAddNewLocation={() => {
-              setIsOnboardingLocation(false);
-              setShowLocationModal(true);
-            }}
-          />
-        )}
+          {/* 10. Heat Trend */}
+          {activeLocation && activeTab === 'trend' && (
+            <HeatTrendView
+              weatherData={weatherData}
+              onNavigateToForecast={() => setActiveTab('forecast')}
+            />
+          )}
 
-        {/* 17. Data & Science */}
-        {activeTab === 'science' && (
-          <DataAndScienceView weatherData={weatherData} />
-        )}
+          {/* 11. Night Recovery */}
+          {activeLocation && activeTab === 'recovery' && (
+            <NightRecoveryView weatherData={weatherData} />
+          )}
 
-        {/* 18. Account Profile */}
-        {activeTab === 'profile' && (
-          <UserProfileView
-            userProfile={userProfile}
-            activeLocation={activeLocation}
-            onSignOut={handleSignOut}
-            onChangeLocation={() => {
-              setIsOnboardingLocation(false);
-              setShowLocationModal(true);
-            }}
-            onOpenDataScience={() => setActiveTab('science')}
-          />
-        )}
-      </main>
+          {/* 12. Your Heat History */}
+          {activeLocation && activeTab === 'history' && (
+            <HeatHistoryView weatherData={weatherData} />
+          )}
+
+          {/* 13. My Heat Profile */}
+          {activeTab === 'my-profile' && (
+            <PersonalHeatProfileView />
+          )}
+
+          {/* 14. Key Insights */}
+          {activeLocation && activeTab === 'insights' && (
+            <RealHeatInsightsView
+              weatherData={weatherData}
+              onNavigateToPlan={() => setActiveTab('plan')}
+            />
+          )}
+
+          {/* 15. Emergency Help */}
+          {activeTab === 'emergency' && (
+            <EmergencyHelpView />
+          )}
+
+          {/* 16. Saved Places */}
+          {activeTab === 'saved' && (
+            <SavedLocationsView
+              savedLocations={savedLocations}
+              activeLocation={activeLocation}
+              onSelectSavedLocation={handleSelectSavedLocation}
+              onRemoveSavedLocation={handleRemoveSavedLocation}
+              onAddNewLocation={() => {
+                setIsOnboardingLocation(false);
+                setShowLocationModal(true);
+              }}
+            />
+          )}
+
+          {/* 17. Data & Science */}
+          {activeTab === 'science' && (
+            <DataAndScienceView weatherData={weatherData} />
+          )}
+
+          {/* 18. Account Profile */}
+          {activeTab === 'profile' && (
+            <UserProfileView
+              userProfile={userProfile}
+              activeLocation={activeLocation}
+              onSignOut={handleSignOut}
+              onChangeLocation={() => {
+                setIsOnboardingLocation(false);
+                setShowLocationModal(true);
+              }}
+              onOpenDataScience={() => setActiveTab('science')}
+            />
+          )}
+
+          {/* 19. Settings */}
+          {activeTab === 'settings' && (
+            <SettingsView
+              activeLocation={activeLocation}
+              onChangeLocation={() => {
+                setIsOnboardingLocation(false);
+                setShowLocationModal(true);
+              }}
+              onNavigateToPlaces={() => setActiveTab('saved')}
+            />
+          )}
+
+          {/* 20. Help & Support */}
+          {activeTab === 'help' && (
+            <HelpView
+              onNavigateToEmergency={() => setActiveTab('emergency')}
+              onNavigateToScience={() => setActiveTab('science')}
+            />
+          )}
+        </main>
+
+        {/* Clean Light Footer */}
+        <footer className="border-t border-[#DCE6F2] bg-white py-6 px-4 text-center text-xs text-[#64748B] space-y-1">
+          <div className="font-semibold text-[#172033]">
+            HeatShield AI — Know the heat. Stay safe.
+          </div>
+          <div className="text-[11px] text-[#64748B]">
+            Public Heat Health Intelligence • Powered by 100% Real Open-Meteo & OpenStreetMap Geographic Streams
+          </div>
+        </footer>
+      </div>
 
       {/* Auth Modal (if user wants to log in or sync places) */}
       {showAuthModal && (
@@ -475,27 +680,19 @@ export function App() {
         currentLocation={activeLocation}
         onLocationSelected={handleLocationSelected}
         onClose={() => {
-          if (activeLocation) {
-            setShowLocationModal(false);
-          }
+          setShowLocationModal(false);
+          setIsOnboardingLocation(false);
         }}
       />
 
-      {/* Transparent Data & Science Modal */}
-      <DataAndScienceModal
-        isOpen={showDataScienceModal}
-        onClose={() => setShowDataScienceModal(false)}
-      />
-
-      {/* Clean Light Footer */}
-      <footer className="border-t border-[#DCE6F2] bg-white py-6 px-4 text-center text-xs text-[#64748B] space-y-1">
-        <div className="font-semibold text-[#172033]">
-          HeatShield AI — Know the heat. Stay safe.
-        </div>
-        <div className="text-[11px] text-[#64748B]">
-          Public Heat Health Intelligence • Powered by 100% Real Open-Meteo & OpenStreetMap Geographic Streams
-        </div>
-      </footer>
+      {/* Data & Science Modal */}
+      {showDataScienceModal && (
+        <DataAndScienceModal
+          isOpen={showDataScienceModal}
+          onClose={() => setShowDataScienceModal(false)}
+          weatherData={weatherData}
+        />
+      )}
     </div>
   );
 }

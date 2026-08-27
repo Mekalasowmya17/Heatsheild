@@ -1,10 +1,11 @@
 /**
  * HeatShield AI - Human Heat-Health Home Screen
  * Core Philosophy: "WEATHER IS THE INPUT. HUMAN HEALTH IMPACT IS THE PRODUCT."
+ * Motto: "KNOW THE HEAT. STAY SAFE."
  * 
- * Target User: General Public
+ * Target User: General Public & Workers
  * Visual Style: Clean Light Blue + White (#2563EB, #EFF6FF, #F7FAFC, #FFFFFF, #172033)
- * Typography: Inter, 600 weight for headings (no 700/800), relaxed body, clear hierarchy
+ * Typography: Inter, clear visual hierarchy, accessible color contrast
  */
 
 import React, { useState } from 'react';
@@ -41,6 +42,8 @@ import {
   Sparkles,
   ExternalLink,
   HelpCircle,
+  Shield,
+  LocateFixed,
 } from 'lucide-react';
 import { CompleteWeatherData, UserLocation } from '../../types/weather';
 import { HeatRiskLevel } from '../../types/heatHealth';
@@ -52,11 +55,14 @@ interface HumanHeatHomeViewProps {
   error: string | null;
   onRefresh: () => void;
   onChangeLocation: () => void;
+  onRequestGps?: () => void;
   onNavigateToForecast: () => void;
   onNavigateToMap: () => void;
+  onNavigateToPlan?: () => void;
   onSaveLocationBookmark?: (location: UserLocation) => void;
   isBookmarked?: boolean;
   onOpenDataScience?: () => void;
+  tempUnit?: 'C' | 'F';
 }
 
 export const HumanHeatHomeView: React.FC<HumanHeatHomeViewProps> = ({
@@ -66,16 +72,26 @@ export const HumanHeatHomeView: React.FC<HumanHeatHomeViewProps> = ({
   error,
   onRefresh,
   onChangeLocation,
+  onRequestGps,
   onNavigateToForecast,
   onNavigateToMap,
+  onNavigateToPlan,
   onSaveLocationBookmark,
   isBookmarked = false,
   onOpenDataScience,
+  tempUnit = 'C',
 }) => {
   const [bookmarkSaved, setBookmarkSaved] = useState(false);
   const [showScientificDetails, setShowScientificDetails] = useState(false);
-  const [expandedFactor, setExpandedFactor] = useState<string | null>(null);
   const [selectedTimelineHour, setSelectedTimelineHour] = useState<number | null>(null);
+
+  const convertTemp = (tempC?: number) => {
+    if (tempC == null) return null;
+    if (tempUnit === 'F') {
+      return Math.round((tempC * 9) / 5 + 32);
+    }
+    return Math.round(tempC);
+  };
 
   // Weather Icon renderer
   const renderWeatherIcon = (code: number, isDay: boolean, sizeClass: string = 'w-6 h-6') => {
@@ -105,15 +121,15 @@ export const HumanHeatHomeView: React.FC<HumanHeatHomeViewProps> = ({
     return (
       <div className="py-24 flex flex-col items-center justify-center space-y-4 text-center">
         <div className="relative">
-          <div className="w-12 h-12 rounded-2xl bg-blue-50 border border-blue-200 flex items-center justify-center">
-            <Flame className="w-6 h-6 text-blue-600 animate-pulse" />
+          <div className="w-14 h-14 rounded-2xl bg-blue-50 border border-blue-200 flex items-center justify-center">
+            <Flame className="w-7 h-7 text-blue-600 animate-pulse" />
           </div>
           <RefreshCw className="w-4 h-4 text-blue-500 animate-spin absolute -top-1 -right-1" />
         </div>
         <div className="space-y-1">
-          <h3 className="font-semibold text-[#172033] text-base">Calculating human heat stress...</h3>
+          <h3 className="font-semibold text-[#172033] text-base">Calculating your heat risk score...</h3>
           <p className="text-xs text-[#64748B] max-w-sm">
-            Retrieving real Open-Meteo measurements and processing physiological thermal strain.
+            Retrieving real atmospheric measurements for your exact coordinates and computing human thermal stress.
           </p>
         </div>
       </div>
@@ -127,13 +143,24 @@ export const HumanHeatHomeView: React.FC<HumanHeatHomeViewProps> = ({
           <AlertTriangle className="w-6 h-6" />
         </div>
         <div>
-          <h3 className="font-semibold text-[#172033] text-base">Weather information is temporarily unavailable</h3>
-          <p className="text-xs text-[#64748B] mt-1">Please check your internet connection or select a different location.</p>
+          <h3 className="font-semibold text-[#172033] text-base">Unable to calculate your heat risk right now</h3>
+          <p className="text-xs text-[#64748B] mt-1">
+            Please verify your internet connection, enable GPS, or select a different location.
+          </p>
         </div>
         <div className="pt-2 flex gap-3 justify-center">
+          {onRequestGps && (
+            <button
+              onClick={onRequestGps}
+              className="py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-all flex items-center gap-2 cursor-pointer shadow-xs"
+            >
+              <LocateFixed className="w-4 h-4" />
+              <span>Use My Exact GPS</span>
+            </button>
+          )}
           <button
             onClick={onRefresh}
-            className="py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-all flex items-center gap-2 cursor-pointer shadow-xs"
+            className="py-2.5 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition-all flex items-center gap-2 cursor-pointer"
           >
             <RefreshCw className="w-4 h-4" />
             <span>Try Again</span>
@@ -142,7 +169,7 @@ export const HumanHeatHomeView: React.FC<HumanHeatHomeViewProps> = ({
             onClick={onChangeLocation}
             className="py-2.5 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition-all cursor-pointer"
           >
-            Change Location
+            Search Location
           </button>
         </div>
       </div>
@@ -163,42 +190,57 @@ export const HumanHeatHomeView: React.FC<HumanHeatHomeViewProps> = ({
     switch (level) {
       case 'Extreme':
         return {
-          pillClass: 'bg-purple-600 text-white',
+          pillClass: 'bg-purple-700 text-white',
+          badgeBg: 'bg-purple-100 text-purple-900 border-purple-300',
           accentText: 'text-purple-700',
           indicatorBorder: 'border-purple-200',
-          softBg: 'bg-purple-50/50',
+          barGradient: 'from-purple-600 to-indigo-700',
+          cardBorder: 'border-purple-200',
+          softBg: 'bg-purple-50/60',
           dot: '🟣',
         };
       case 'Very High':
         return {
           pillClass: 'bg-rose-600 text-white',
+          badgeBg: 'bg-rose-100 text-rose-900 border-rose-300',
           accentText: 'text-rose-600',
           indicatorBorder: 'border-rose-200',
-          softBg: 'bg-rose-50/50',
+          barGradient: 'from-rose-500 to-rose-700',
+          cardBorder: 'border-rose-200',
+          softBg: 'bg-rose-50/60',
           dot: '🔴',
         };
       case 'High':
         return {
           pillClass: 'bg-orange-500 text-white',
+          badgeBg: 'bg-orange-100 text-orange-900 border-orange-300',
           accentText: 'text-orange-600',
           indicatorBorder: 'border-orange-200',
-          softBg: 'bg-orange-50/50',
+          barGradient: 'from-orange-400 to-amber-600',
+          cardBorder: 'border-orange-200',
+          softBg: 'bg-orange-50/60',
           dot: '🟠',
         };
       case 'Moderate':
         return {
           pillClass: 'bg-amber-500 text-white',
+          badgeBg: 'bg-amber-100 text-amber-900 border-amber-300',
           accentText: 'text-amber-600',
           indicatorBorder: 'border-amber-200',
-          softBg: 'bg-amber-50/50',
+          barGradient: 'from-amber-400 to-yellow-500',
+          cardBorder: 'border-amber-200',
+          softBg: 'bg-amber-50/60',
           dot: '🟡',
         };
       default:
         return {
           pillClass: 'bg-emerald-600 text-white',
+          badgeBg: 'bg-emerald-100 text-emerald-900 border-emerald-300',
           accentText: 'text-emerald-700',
           indicatorBorder: 'border-emerald-200',
-          softBg: 'bg-emerald-50/50',
+          barGradient: 'from-emerald-400 to-teal-500',
+          cardBorder: 'border-emerald-200',
+          softBg: 'bg-emerald-50/60',
           dot: '🟢',
         };
     }
@@ -206,729 +248,759 @@ export const HumanHeatHomeView: React.FC<HumanHeatHomeViewProps> = ({
 
   const theme = getRiskCardTheme(analysis.riskLevel);
 
+  // Helper for factor rating badges
+  const getFactorBadge = (rating: string) => {
+    switch (rating) {
+      case 'Extreme':
+      case 'Very High':
+      case 'Intense':
+      case 'Long':
+        return 'bg-rose-100 text-rose-800 border-rose-200';
+      case 'High':
+        return 'bg-orange-100 text-orange-800 border-orange-200';
+      case 'Moderate':
+        return 'bg-amber-100 text-amber-800 border-amber-200';
+      default:
+        return 'bg-emerald-100 text-emerald-800 border-emerald-200';
+    }
+  };
+
   return (
-    <div className="max-w-3xl mx-auto space-y-6 pb-16">
-      {/* 1. Header with Location Badge & Refresh */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-        <div className="flex items-center gap-3">
-          <div className="p-2.5 rounded-2xl bg-white border border-[#DCE6F2] shadow-2xs text-blue-600">
-            <MapPin className="w-5 h-5" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="text-base sm:text-lg font-semibold text-[#172033]">
-                {location.locationName}
-              </h2>
-              {location.state && (
-                <span className="text-xs text-[#64748B] font-normal">
-                  {location.state}
-                </span>
-              )}
-            </div>
-            <div className="text-xs text-[#64748B] font-normal flex items-center gap-1.5 mt-0.5">
-              {location.source === 'gps' ? (
-                <span className="text-blue-600 font-medium flex items-center gap-1">
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  Live GPS
-                </span>
-              ) : (
-                <span>Selected Location</span>
-              )}
-              <span>•</span>
-              <span>Updated {formatUpdateTime(current.updatedAt)}</span>
-            </div>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2">
-          {onSaveLocationBookmark && (
-            <button
-              onClick={handleBookmarkClick}
-              title="Save to My Places"
-              className={`px-3 py-1.5 rounded-xl border text-xs font-medium transition-all flex items-center gap-1.5 cursor-pointer ${
-                isBookmarked || bookmarkSaved
-                  ? 'bg-blue-50 border-blue-300 text-blue-700'
-                  : 'bg-white border-[#DCE6F2] text-slate-700 hover:bg-slate-50'
-              }`}
-            >
-              {isBookmarked || bookmarkSaved ? (
-                <>
-                  <BookmarkCheck className="w-4 h-4 text-blue-600" />
-                  <span className="hidden sm:inline">Saved</span>
-                </>
-              ) : (
-                <>
-                  <Bookmark className="w-4 h-4 text-[#64748B]" />
-                  <span className="hidden sm:inline">Save</span>
-                </>
-              )}
-            </button>
-          )}
-
-          <button
-            onClick={onChangeLocation}
-            className="py-1.5 px-3 rounded-xl bg-white hover:bg-slate-50 border border-[#DCE6F2] text-[#172033] font-medium text-xs shadow-2xs transition-all flex items-center gap-1.5 cursor-pointer"
-          >
-            <Compass className="w-3.5 h-3.5 text-blue-600" />
-            <span>Change</span>
-          </button>
-        </div>
-      </div>
-
-      {/* 2. Main Question with Strict Typographic Hierarchy */}
-      <div className="space-y-1">
-        <h1 className="text-2xl sm:text-[32px] font-semibold text-[#172033] tracking-tight leading-tight">
-          How is the heat affecting you today?
-        </h1>
-        <p className="text-xs sm:text-sm text-[#64748B] font-normal leading-relaxed">
-          Personalized human heat-stress intelligence calculated from real meteorological measurements.
-        </p>
-      </div>
-
-      {/* 3. Section A: Today's Heat Risk Card */}
-      <div className="bg-white rounded-3xl border border-[#DCE6F2] p-5 sm:p-7 shadow-xs space-y-5">
-        {/* Top Header inside Card */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#DCE6F2] pb-4">
-          <div className="flex items-center gap-3">
-            <div className={`px-2.5 py-1 rounded-xl text-xs font-semibold ${theme.pillClass}`}>
-              {analysis.riskLevel} Risk
+    <div className="w-full max-w-6xl mx-auto space-y-6 pb-20 sm:pb-12">
+      {/* 1. EXACT LOCATION HEADER & ACTIONS */}
+      <div className="bg-white rounded-2xl border border-[#DCE6F2] p-4 sm:p-5 shadow-2xs">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start gap-3.5">
+            <div className="p-3 rounded-xl bg-blue-50 border border-blue-100 text-blue-600 shrink-0 mt-0.5">
+              <MapPin className="w-5 h-5" />
             </div>
             <div>
-              <span className="text-[11px] font-medium uppercase tracking-wider text-[#64748B] block">
-                Today's Heat Assessment
-              </span>
-              <span className={`text-lg sm:text-xl font-semibold ${theme.accentText}`}>
-                {analysis.headline}
-              </span>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="text-lg sm:text-xl font-bold text-[#172033] tracking-tight">
+                  {location.locality || location.locationName}
+                </h2>
+                {location.source === 'gps' ? (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 shadow-2xs">
+                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                    Live GPS Location
+                  </span>
+                ) : location.source === 'map' ? (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+                    Selected on Map
+                  </span>
+                ) : location.source === 'search' ? (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-50 text-blue-800 border border-blue-200">
+                    Search Location
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-700 border border-slate-200">
+                    Saved Location
+                  </span>
+                )}
+              </div>
+              
+              <div className="text-xs text-[#64748B] flex items-center gap-2 mt-1 flex-wrap">
+                <span className="font-medium text-[#475569]">
+                  {location.district && `${location.district}, `}
+                  {location.state && `${location.state}, `}
+                  {location.country || 'India'}
+                </span>
+                <span>•</span>
+                <span>Updated {formatUpdateTime(current.updatedAt)}</span>
+                <span>•</span>
+                <span className="font-mono text-[#64748B]">
+                  Lat: {location.latitude.toFixed(5)}°, Lon: {location.longitude.toFixed(5)}°
+                </span>
+              </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-3 bg-[#EFF6FF] px-3 py-1.5 rounded-2xl border border-blue-100">
-            {renderWeatherIcon(current.weatherCode, current.isDay, 'w-5 h-5')}
-            <div className="text-right">
-              <div className="text-sm font-semibold text-[#172033]">
-                {Math.round(current.temperature)}°C
-              </div>
-              <div className="text-[11px] font-normal text-[#64748B]">
-                Feels {Math.round(current.apparentTemperature)}°C
-              </div>
-            </div>
+          {/* Location Actions: GPS & Change */}
+          <div className="flex items-center gap-2 shrink-0 self-start sm:self-center flex-wrap">
+            {onRequestGps && (
+              <button
+                onClick={onRequestGps}
+                className={`py-2 px-3.5 rounded-xl text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs ${
+                  location.source === 'gps'
+                    ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200'
+                    : 'bg-blue-600 hover:bg-blue-700 text-white'
+                }`}
+                title="Detect exact live GPS coordinates from your device"
+              >
+                <LocateFixed className="w-3.5 h-3.5" />
+                <span>{location.source === 'gps' ? 'Refresh GPS' : 'Use My Current Location'}</span>
+              </button>
+            )}
+
+            <button
+              onClick={onChangeLocation}
+              className="py-2 px-3.5 rounded-xl bg-white hover:bg-slate-50 text-[#172033] border border-[#DCE6F2] text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs"
+            >
+              <MapPin className="w-3.5 h-3.5 text-[#64748B]" />
+              <span>Change Location</span>
+            </button>
+
+            <button
+              onClick={onRefresh}
+              disabled={isRefreshing}
+              className="p-2 rounded-xl bg-white hover:bg-slate-50 text-[#64748B] hover:text-blue-600 border border-[#DCE6F2] transition-all cursor-pointer shadow-2xs disabled:opacity-50"
+              title="Refresh weather data"
+            >
+              <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin text-blue-600' : ''}`} />
+            </button>
+
+            <button
+              onClick={handleBookmarkClick}
+              className={`p-2 rounded-xl border transition-all cursor-pointer shadow-2xs ${
+                isBookmarked || bookmarkSaved
+                  ? 'bg-blue-50 border-blue-200 text-blue-600'
+                  : 'bg-white hover:bg-slate-50 border-[#DCE6F2] text-[#64748B]'
+              }`}
+              title="Bookmark this place"
+            >
+              {isBookmarked || bookmarkSaved ? (
+                <BookmarkCheck className="w-4 h-4" />
+              ) : (
+                <Bookmark className="w-4 h-4" />
+              )}
+            </button>
           </div>
         </div>
 
-        {/* Short Summary Description */}
-        <p className="text-sm sm:text-base font-normal text-slate-700 leading-relaxed">
-          {analysis.shortSummary}
-        </p>
-
-        {/* Key Time & Duration Metrics (Worst period & Heat duration) */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-          <div className="bg-[#F7FAFC] rounded-2xl p-4 border border-[#DCE6F2] space-y-1">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-[#64748B]">
-              <Clock className="w-4 h-4 text-blue-600" />
-              <span>Worst Period Today</span>
+        {/* Current GPS Location & Verification Section */}
+        <div className="mt-4 pt-3.5 border-t border-slate-100 bg-slate-50/80 rounded-xl p-3.5 text-xs text-[#475569] space-y-2.5">
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <div className="flex items-center gap-2">
+              <span className="font-bold text-[#172033] text-[11px] uppercase tracking-wider bg-white px-2 py-0.5 rounded-md border border-slate-200">
+                Current GPS Location
+              </span>
+              <span className="text-emerald-700 font-semibold text-[11px] flex items-center gap-1">
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                Live Single Source of Truth
+              </span>
             </div>
-            <div className="text-xl sm:text-2xl font-semibold text-[#172033]">
-              {analysis.worstPeriod}
-            </div>
-            <p className="text-xs text-[#64748B] font-normal">
-              Peak solar heat load and maximum physiological strain.
-            </p>
-          </div>
-
-          <div className="bg-[#F7FAFC] rounded-2xl p-4 border border-[#DCE6F2] space-y-1">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-[#64748B]">
-              <Activity className="w-4 h-4 text-blue-600" />
-              <span>Heat Duration</span>
-            </div>
-            <div className="text-xl sm:text-2xl font-semibold text-[#172033]">
-              ~{analysis.heatDurationHours} hours
-            </div>
-            <p className="text-xs text-[#64748B] font-normal">
-              Elevated thermal stress expected during daylight hours.
-            </p>
-          </div>
-        </div>
-      </div>
-
-      {/* Difference from Standard Weather Apps */}
-      <div className="bg-[#172033] text-white rounded-3xl p-5 sm:p-6 shadow-xs space-y-3.5">
-        <div className="flex items-center justify-between border-b border-slate-700 pb-3">
-          <div className="flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-blue-400" />
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-300">
-              Why Standard Weather Apps Miss Heat Health
+            <span className="text-[11px] text-[#64748B] font-mono">
+              API Query: lat={location.latitude.toFixed(5)}&lon={location.longitude.toFixed(5)}
             </span>
           </div>
-          <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-blue-950 text-blue-300 font-medium border border-blue-800">
-            Thermal Biophysics
-          </span>
-        </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
-          <div className="bg-slate-800/80 rounded-2xl p-3.5 border border-slate-700/60 space-y-1">
-            <div className="text-xs font-normal text-slate-400">Regular Weather App</div>
-            <div className="text-base font-semibold text-slate-200">
-              {Math.round(current.temperature)}°C • {current.weatherDescription}
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2 pt-1 font-mono text-[11px]">
+            <div className="bg-white p-2 rounded-lg border border-slate-200">
+              <span className="text-slate-400 block text-[10px] uppercase font-sans font-semibold">Latitude</span>
+              <span className="font-bold text-blue-700 block truncate">{location.latitude.toFixed(5)}°</span>
             </div>
-            <p className="text-xs text-slate-400 font-normal">
-              Only tells you the thermometer number in the shade.
-            </p>
-          </div>
-
-          <div className="bg-blue-950/80 rounded-2xl p-3.5 border border-blue-700/50 space-y-1">
-            <div className="text-xs font-semibold text-blue-300">HeatShield AI Assessment</div>
-            <div className="text-base font-semibold text-white flex items-center gap-1.5">
-              <span>{analysis.dotColor}</span>
-              <span>{analysis.riskLevel} Heat Stress</span>
+            <div className="bg-white p-2 rounded-lg border border-slate-200">
+              <span className="text-slate-400 block text-[10px] uppercase font-sans font-semibold">Longitude</span>
+              <span className="font-bold text-blue-700 block truncate">{location.longitude.toFixed(5)}°</span>
             </div>
-            <p className="text-xs text-blue-200 font-normal">
-              Models sweat evaporation barriers, direct sunlight, wind, and body strain.
-            </p>
+            <div className="bg-white p-2 rounded-lg border border-slate-200">
+              <span className="text-slate-400 block text-[10px] uppercase font-sans font-semibold">GPS Accuracy</span>
+              <span className="font-semibold text-slate-800 block truncate">
+                {location.accuracy ? `${Math.round(location.accuracy)} meters` : location.source === 'gps' ? 'High Accuracy' : 'N/A (Manual)'}
+              </span>
+            </div>
+            <div className="bg-white p-2 rounded-lg border border-slate-200">
+              <span className="text-slate-400 block text-[10px] uppercase font-sans font-semibold">Location Source</span>
+              <span className="font-semibold text-slate-800 block truncate">
+                {location.source === 'gps'
+                  ? '🟢 GPS'
+                  : location.source === 'map'
+                  ? '🗺️ Selected on Map'
+                  : location.source === 'search'
+                  ? '🔍 Search Location'
+                  : '📌 Saved Location'}
+              </span>
+            </div>
+            <div className="bg-white p-2 rounded-lg border border-slate-200 col-span-2 sm:col-span-1">
+              <span className="text-slate-400 block text-[10px] uppercase font-sans font-semibold">Locality / Place</span>
+              <span className="font-semibold text-slate-800 block truncate">{location.locality || location.locationName}</span>
+            </div>
           </div>
         </div>
+      </div>
 
-        <p className="text-xs text-slate-300 leading-relaxed font-normal">
-          A thermometer reading alone does not reflect the heat your body actually absorbs. HeatShield AI models sweat evaporation limits, solar radiant heat, and cardiovascular load so you know your true danger.
+      {/* 2. THE MAIN QUESTION & BRAND MOTTO */}
+      <div className="text-center sm:text-left space-y-1.5 px-1">
+        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-50 border border-blue-200 text-blue-800 text-xs font-semibold mb-1">
+          <Shield className="w-3.5 h-3.5 text-blue-600" />
+          <span>KNOW THE HEAT. STAY SAFE.</span>
+          <span className="text-blue-400">•</span>
+          <span className="font-normal text-blue-700">Know what the weather means for your body.</span>
+        </div>
+        <h1 className="text-2xl sm:text-3xl font-bold text-[#172033] tracking-tight">
+          How is the heat affecting you right now?
+        </h1>
+        <p className="text-sm text-[#64748B]">
+          Based on the real environmental conditions at your exact location.
         </p>
       </div>
 
-      {/* 4. Section B: Why is the heat risky? (5 Physical Factors) */}
-      <div className="bg-white rounded-3xl border border-[#DCE6F2] p-5 sm:p-7 shadow-xs space-y-4">
+      {/* 3. PRIMARY RESULT: HEAT RISK SCORE */}
+      <div
+        id="heat-risk-primary-card"
+        className={`bg-white rounded-3xl border ${theme.cardBorder} p-6 sm:p-8 shadow-xs relative overflow-hidden transition-all`}
+      >
+        {/* Subtle Background Tint */}
+        <div className={`absolute top-0 right-0 w-80 h-80 rounded-full ${theme.softBg} blur-3xl -z-0 pointer-events-none`} />
+
+        <div className="relative z-10 space-y-6">
+          {/* Card Top Label & Risk Level Badge */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <span className="text-xs font-bold text-[#64748B] tracking-wider uppercase">
+                Primary Human Thermal Metric
+              </span>
+              <h2 className="text-xl sm:text-2xl font-bold text-[#172033]">
+                HEAT RISK SCORE
+              </h2>
+            </div>
+
+            <div className={`inline-flex items-center gap-2 px-4 py-2 rounded-2xl border font-bold text-sm sm:text-base tracking-wide ${theme.badgeBg}`}>
+              <span className="text-lg">{theme.dot}</span>
+              <span>{analysis.riskLevel.toUpperCase()} RISK</span>
+            </div>
+          </div>
+
+          {/* Big Score Display + Visual Gauge Bar */}
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
+            {/* Score Number */}
+            <div className="md:col-span-4 flex items-baseline gap-2">
+              <span className="text-6xl sm:text-7xl font-extrabold text-[#172033] tracking-tight">
+                {analysis.riskScore}
+              </span>
+              <span className="text-2xl sm:text-3xl font-bold text-[#94A3B8]">
+                / 100
+              </span>
+            </div>
+
+            {/* Visual Gauge Bar (0 to 100 scale) */}
+            <div className="md:col-span-8 space-y-2">
+              <div className="h-4 w-full bg-slate-100 rounded-full overflow-hidden p-0.5 border border-[#DCE6F2] relative">
+                <div
+                  className={`h-full rounded-full bg-gradient-to-r ${theme.barGradient} transition-all duration-700`}
+                  style={{ width: `${Math.max(5, Math.min(100, analysis.riskScore))}%` }}
+                />
+              </div>
+              <div className="flex justify-between text-[11px] font-semibold text-[#64748B] px-0.5">
+                <span>0 (Low)</span>
+                <span>25 (Moderate)</span>
+                <span>50 (High)</span>
+                <span>75 (Very High)</span>
+                <span>100 (Extreme)</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Plain English Explanation */}
+          <div className="p-4 sm:p-5 rounded-2xl bg-[#F8FAFC] border border-[#DCE6F2]">
+            <p className="text-sm sm:text-base font-medium text-[#172033] leading-relaxed">
+              {analysis.shortSummary}
+            </p>
+          </div>
+
+          {/* Direct Key Callouts: Worst Time & Heat Duration */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
+            {/* Worst Time Today */}
+            <div className="p-4 rounded-2xl bg-white border border-[#DCE6F2] flex items-start gap-3.5 shadow-2xs">
+              <div className="p-2.5 rounded-xl bg-rose-50 text-rose-600 border border-rose-100 shrink-0">
+                <Clock className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="text-xs font-semibold text-[#64748B] uppercase tracking-wide">
+                  Worst Time Today
+                </div>
+                <div className="text-base sm:text-lg font-bold text-[#172033] mt-0.5">
+                  {analysis.worstPeriod}
+                </div>
+                <div className="text-xs text-[#64748B] mt-0.5">
+                  Highest heat stress is expected during this period.
+                </div>
+              </div>
+            </div>
+
+            {/* Heat Duration */}
+            <div className="p-4 rounded-2xl bg-white border border-[#DCE6F2] flex items-start gap-3.5 shadow-2xs">
+              <div className="p-2.5 rounded-xl bg-amber-50 text-amber-600 border border-amber-100 shrink-0">
+                <Flame className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="text-xs font-semibold text-[#64748B] uppercase tracking-wide">
+                  Heat Duration
+                </div>
+                <div className="text-base sm:text-lg font-bold text-[#172033] mt-0.5">
+                  About {analysis.heatDurationHours} hours
+                </div>
+                <div className="text-xs text-[#64748B] mt-0.5">
+                  Continuous daylight elevated thermal load.
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* 4. SECTION: WHY? (Contributing Factors Breakdown) */}
+      <div className="bg-white rounded-3xl border border-[#DCE6F2] p-6 sm:p-8 shadow-2xs space-y-5">
         <div>
-          <h3 className="text-base sm:text-lg font-semibold text-[#172033] tracking-tight flex items-center gap-2">
-            <Info className="w-4 h-4 text-blue-600" />
-            <span>Why is the heat risky right now?</span>
-          </h3>
-          <p className="text-xs text-[#64748B] font-normal mt-0.5">
-            The biological impact of heat is determined by 5 physical factors:
+          <h2 className="text-xl sm:text-2xl font-bold text-[#172033] tracking-tight">
+            WHY?
+          </h2>
+          <p className="text-xs sm:text-sm text-[#64748B] mt-0.5">
+            The physical environmental factors contributing to your heat risk right now:
           </p>
         </div>
 
         {/* 5 Factors Grid */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-          {/* Factor 1: Temperature */}
-          <div
-            onClick={() => setExpandedFactor(expandedFactor === 'temp' ? null : 'temp')}
-            className={`p-3.5 rounded-2xl border transition-all cursor-pointer ${
-              expandedFactor === 'temp'
-                ? 'bg-blue-50 border-blue-300'
-                : 'bg-[#F7FAFC] border-[#DCE6F2] hover:bg-slate-100/80'
-            }`}
-          >
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
+          {/* 1. Temperature */}
+          <div className="p-4 rounded-2xl bg-[#F8FAFC] border border-[#DCE6F2] flex flex-col justify-between space-y-3">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-slate-700">Air Heat</span>
-              <Thermometer className="w-4 h-4 text-blue-600" />
+              <span className="text-xs font-semibold text-[#64748B]">Temperature</span>
+              <Thermometer className="w-4 h-4 text-[#64748B]" />
             </div>
-            <div className="text-lg font-semibold text-[#172033] mt-1">
-              {analysis.factors.temperature.valueDisplay}
+            <div>
+              <div className="text-xl font-bold text-[#172033]">
+                {convertTemp(current.temperature)}°{tempUnit}
+              </div>
+              <div className="text-[11px] text-[#64748B]">
+                Feels {convertTemp(current.apparentTemperature)}°{tempUnit}
+              </div>
             </div>
-            <div className="text-xs font-medium text-blue-700 mt-0.5">
-              {analysis.factors.temperature.rating} thermal load
+            <div className={`inline-flex items-center px-2 py-0.5 rounded-md text-xs font-bold border self-start ${getFactorBadge(analysis.factors.temperature.rating)}`}>
+              {analysis.factors.temperature.rating}
             </div>
           </div>
 
-          {/* Factor 2: Humidity */}
-          <div
-            onClick={() => setExpandedFactor(expandedFactor === 'humidity' ? null : 'humidity')}
-            className={`p-3.5 rounded-2xl border transition-all cursor-pointer ${
-              expandedFactor === 'humidity'
-                ? 'bg-blue-50 border-blue-300'
-                : 'bg-[#F7FAFC] border-[#DCE6F2] hover:bg-slate-100/80'
-            }`}
-          >
+          {/* 2. Humidity */}
+          <div className="p-4 rounded-2xl bg-[#F8FAFC] border border-[#DCE6F2] flex flex-col justify-between space-y-3">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-slate-700">Humidity</span>
-              <Droplets className="w-4 h-4 text-blue-600" />
+              <span className="text-xs font-semibold text-[#64748B]">Humidity</span>
+              <Droplets className="w-4 h-4 text-blue-500" />
             </div>
-            <div className="text-lg font-semibold text-[#172033] mt-1">
-              {analysis.factors.humidity.valueDisplay}
+            <div>
+              <div className="text-xl font-bold text-[#172033]">
+                {current.relativeHumidity}%
+              </div>
+              <div className="text-[11px] text-[#64748B]">
+                Relative moisture
+              </div>
             </div>
-            <div className="text-xs font-medium text-blue-700 mt-0.5">
-              {analysis.factors.humidity.rating} moisture
+            <div className={`inline-flex items-center px-2 py-0.5 rounded-md text-xs font-bold border self-start ${getFactorBadge(analysis.factors.humidity.rating)}`}>
+              {analysis.factors.humidity.rating}
             </div>
           </div>
 
-          {/* Factor 3: Sunlight */}
-          <div
-            onClick={() => setExpandedFactor(expandedFactor === 'sun' ? null : 'sun')}
-            className={`p-3.5 rounded-2xl border transition-all cursor-pointer ${
-              expandedFactor === 'sun'
-                ? 'bg-amber-50 border-amber-300'
-                : 'bg-[#F7FAFC] border-[#DCE6F2] hover:bg-slate-100/80'
-            }`}
-          >
+          {/* 3. Sunlight / Solar */}
+          <div className="p-4 rounded-2xl bg-[#F8FAFC] border border-[#DCE6F2] flex flex-col justify-between space-y-3">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-slate-700">Sunlight</span>
+              <span className="text-xs font-semibold text-[#64748B]">Sunlight</span>
               <Sun className="w-4 h-4 text-amber-500" />
             </div>
-            <div className="text-lg font-semibold text-[#172033] mt-1">
-              {analysis.factors.sunExposure.valueDisplay}
+            <div>
+              <div className="text-xl font-bold text-[#172033]">
+                {analysis.factors.sunExposure.valueDisplay}
+              </div>
+              <div className="text-[11px] text-[#64748B]">
+                {current.isDay ? 'Radiant solar heat' : 'Night conditions'}
+              </div>
             </div>
-            <div className="text-xs font-medium text-amber-700 mt-0.5">
-              {analysis.factors.sunExposure.rating} radiation
+            <div className={`inline-flex items-center px-2 py-0.5 rounded-md text-xs font-bold border self-start ${getFactorBadge(analysis.factors.sunExposure.rating)}`}>
+              {analysis.factors.sunExposure.rating}
             </div>
           </div>
 
-          {/* Factor 4: Wind */}
-          <div
-            onClick={() => setExpandedFactor(expandedFactor === 'wind' ? null : 'wind')}
-            className={`p-3.5 rounded-2xl border transition-all cursor-pointer ${
-              expandedFactor === 'wind'
-                ? 'bg-teal-50 border-teal-300'
-                : 'bg-[#F7FAFC] border-[#DCE6F2] hover:bg-slate-100/80'
-            }`}
-          >
+          {/* 4. Wind */}
+          <div className="p-4 rounded-2xl bg-[#F8FAFC] border border-[#DCE6F2] flex flex-col justify-between space-y-3">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-slate-700">Breeze</span>
+              <span className="text-xs font-semibold text-[#64748B]">Wind</span>
               <Wind className="w-4 h-4 text-teal-600" />
             </div>
-            <div className="text-lg font-semibold text-[#172033] mt-1">
-              {analysis.factors.wind.valueDisplay}
+            <div>
+              <div className="text-xl font-bold text-[#172033]">
+                {current.windSpeed} km/h
+              </div>
+              <div className="text-[11px] text-[#64748B]">
+                Air circulation
+              </div>
             </div>
-            <div className="text-xs font-medium text-teal-700 mt-0.5">
-              {analysis.factors.wind.rating} cooling
+            <div className={`inline-flex items-center px-2 py-0.5 rounded-md text-xs font-bold border self-start ${getFactorBadge(analysis.factors.wind.rating)}`}>
+              {analysis.factors.wind.rating}
             </div>
           </div>
 
-          {/* Factor 5: Heat Duration */}
-          <div
-            onClick={() => setExpandedFactor(expandedFactor === 'duration' ? null : 'duration')}
-            className={`p-3.5 rounded-2xl border col-span-2 sm:col-span-1 transition-all cursor-pointer ${
-              expandedFactor === 'duration'
-                ? 'bg-purple-50 border-purple-300'
-                : 'bg-[#F7FAFC] border-[#DCE6F2] hover:bg-slate-100/80'
-            }`}
-          >
+          {/* 5. Duration */}
+          <div className="p-4 rounded-2xl bg-[#F8FAFC] border border-[#DCE6F2] flex flex-col justify-between space-y-3">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-slate-700">Duration</span>
+              <span className="text-xs font-semibold text-[#64748B]">Duration</span>
               <Clock className="w-4 h-4 text-purple-600" />
             </div>
-            <div className="text-lg font-semibold text-[#172033] mt-1">
-              {analysis.factors.duration.valueDisplay}
+            <div>
+              <div className="text-xl font-bold text-[#172033]">
+                ~{analysis.heatDurationHours}h
+              </div>
+              <div className="text-[11px] text-[#64748B]">
+                Peak heat window
+              </div>
             </div>
-            <div className="text-xs font-medium text-purple-700 mt-0.5">
-              {analysis.factors.duration.rating} exposure
+            <div className={`inline-flex items-center px-2 py-0.5 rounded-md text-xs font-bold border self-start ${getFactorBadge(analysis.factors.duration.rating)}`}>
+              {analysis.factors.duration.rating}
             </div>
           </div>
         </div>
 
-        {/* Clear Explanation Box */}
-        <div className="bg-[#EFF6FF] border border-blue-100 rounded-2xl p-4 text-xs text-slate-700 leading-relaxed">
-          <p className="font-normal">
-            <strong className="font-semibold text-blue-900">How this works:</strong> {analysis.factors.summaryExplanation}
+        {/* Plain English Summary Box */}
+        <div className="p-4 rounded-2xl bg-blue-50/70 border border-blue-200 flex items-start gap-3">
+          <Info className="w-5 h-5 text-blue-600 shrink-0 mt-0.5" />
+          <p className="text-xs sm:text-sm text-blue-900 font-medium leading-relaxed">
+            {analysis.factors.summaryExplanation}
           </p>
         </div>
       </div>
 
-      {/* 5. Section C: When will it be worst? (Hourly Heat Risk Timeline) */}
-      <div className="bg-white rounded-3xl border border-[#DCE6F2] p-5 sm:p-7 shadow-xs space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 className="text-base sm:text-lg font-semibold text-[#172033] tracking-tight flex items-center gap-2">
-              <Clock className="w-4 h-4 text-blue-600" />
-              <span>When will it be worst?</span>
-            </h3>
-            <p className="text-xs text-[#64748B] font-normal mt-0.5">
-              Hourly heat risk timeline showing peak hazard periods and safer windows.
-            </p>
-          </div>
-          <button
-            onClick={onNavigateToForecast}
-            className="text-xs font-semibold text-blue-600 hover:text-blue-700 flex items-center gap-1 cursor-pointer"
-          >
-            <span>Full 24-hr view</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </button>
-        </div>
-
-        {/* Scrollable Timeline */}
-        <div className="overflow-x-auto pb-2 scrollbar-thin">
-          <div className="flex gap-2 min-w-[580px]">
-            {analysis.hourlyTimeline.slice(0, 12).map((item, idx) => (
-              <div
-                key={item.time}
-                onClick={() => setSelectedTimelineHour(idx)}
-                className={`flex-1 p-2.5 rounded-2xl border text-center space-y-1 transition-all cursor-pointer ${
-                  item.isWorstPeriod
-                    ? 'bg-rose-50 border-rose-300 ring-2 ring-rose-500/20'
-                    : selectedTimelineHour === idx
-                    ? 'bg-blue-50 border-blue-300'
-                    : 'bg-[#F7FAFC] border-[#DCE6F2] hover:bg-slate-100/70'
-                }`}
-              >
-                <div className="text-[11px] font-medium text-[#64748B]">
-                  {item.displayTime}
-                </div>
-                <div className="text-lg my-0.5">{item.dotColor}</div>
-                <div className="text-sm font-semibold text-[#172033]">
-                  {Math.round(item.temperature)}°
-                </div>
-                <div className="text-[11px] font-normal text-[#64748B]">
-                  Feels {Math.round(item.apparentTemperature)}°
-                </div>
-                <div className="text-[10px] px-1 py-0.5 rounded font-medium uppercase truncate text-slate-600">
-                  {item.riskLevel}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* Timeline Key */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#DCE6F2] text-xs text-[#64748B]">
-          <div className="flex items-center gap-2.5 flex-wrap font-normal">
-            <span>🟢 Low</span>
-            <span>🟡 Moderate</span>
-            <span>🟠 High</span>
-            <span>🔴 Very High</span>
-            <span>🟣 Extreme</span>
-          </div>
-          <span className="text-xs text-blue-700 font-semibold">
-            Worst window: {analysis.worstPeriod}
-          </span>
-        </div>
-      </div>
-
-      {/* 6. Section D: What should I do? */}
-      <div className="bg-white rounded-3xl border border-[#DCE6F2] p-5 sm:p-7 shadow-xs space-y-4">
+      {/* 5. SECTION: WHAT SHOULD YOU DO? */}
+      <div className="bg-white rounded-3xl border border-[#DCE6F2] p-6 sm:p-8 shadow-2xs space-y-5">
         <div>
-          <h3 className="text-base sm:text-lg font-semibold text-[#172033] tracking-tight flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4 text-emerald-600" />
-            <span>What should I do?</span>
-          </h3>
-          <p className="text-xs text-[#64748B] font-normal mt-0.5">
-            Key actions based on today's thermal risk level and peak heat period.
+          <h2 className="text-xl sm:text-2xl font-bold text-[#172033] tracking-tight">
+            WHAT SHOULD YOU DO?
+          </h2>
+          <p className="text-xs sm:text-sm text-[#64748B] mt-0.5">
+            Practical recommendations based on actual {analysis.riskLevel} heat conditions:
           </p>
         </div>
 
-        <div className="space-y-2.5">
-          {analysis.actions.map((action, idx) => (
-            <div
-              key={action.id || idx}
-              className={`p-3.5 rounded-2xl border transition-all flex items-start gap-3 ${
-                action.priority === 'high'
-                  ? 'bg-rose-50/60 border-rose-200'
-                  : 'bg-[#F7FAFC] border-[#DCE6F2]'
-              }`}
-            >
-              <div
-                className={`p-1.5 rounded-xl shrink-0 mt-0.5 ${
-                  action.priority === 'high'
-                    ? 'bg-rose-100 text-rose-700'
-                    : 'bg-white text-blue-600 border border-[#DCE6F2]'
-                }`}
-              >
-                <CheckCircle2 className="w-4 h-4" />
-              </div>
-              <div className="space-y-0.5">
-                <h4 className="font-semibold text-xs sm:text-sm text-[#172033]">{action.title}</h4>
-                <p className="text-xs text-slate-600 leading-relaxed font-normal">{action.detail}</p>
-              </div>
+        {/* Clear Action Recommendations */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="p-4 rounded-2xl bg-[#F8FAFC] border border-[#DCE6F2] flex items-start gap-3.5">
+            <div className="w-8 h-8 rounded-xl bg-rose-100 text-rose-700 font-bold flex items-center justify-center shrink-0 text-sm">
+              1
             </div>
-          ))}
-        </div>
-      </div>
-
-      {/* 7. Section E: 5-Day Outlook */}
-      <div className="bg-white rounded-3xl border border-[#DCE6F2] p-5 sm:p-7 shadow-xs space-y-4">
-        <div className="flex items-center justify-between">
-          <div>
-            <h3 className="text-base sm:text-lg font-semibold text-[#172033] tracking-tight flex items-center gap-2">
-              <Calendar className="w-4 h-4 text-blue-600" />
-              <span>What will the next 5 days feel like?</span>
-            </h3>
-            <p className="text-xs text-[#64748B] font-normal mt-0.5">
-              Human-impact forecast translating future temperatures into daily heat stress.
-            </p>
-          </div>
-          <button
-            onClick={onNavigateToForecast}
-            className="text-xs font-semibold text-blue-600 hover:text-blue-700 flex items-center gap-1 cursor-pointer"
-          >
-            <span>5-day details</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </button>
-        </div>
-
-        <div className="space-y-2">
-          {analysis.next5Days.map((day) => (
-            <div
-              key={day.date}
-              className="p-3.5 rounded-2xl bg-[#F7FAFC] border border-[#DCE6F2] hover:border-blue-200 transition-all flex flex-wrap items-center justify-between gap-3"
-            >
-              <div className="flex items-center gap-3">
-                <span className="text-xl">{day.dotColor}</span>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-semibold text-[#172033] text-sm">
-                      {day.dayName}
-                    </span>
-                    <span className={`text-[10px] px-2 py-0.5 rounded-md font-semibold uppercase ${day.badgeClass}`}>
-                      {day.riskLevel}
-                    </span>
-                  </div>
-                  <div className="text-xs text-[#64748B] font-normal mt-0.5">
-                    Worst time: <span className="font-medium text-slate-700">{day.worstTime}</span> (~{day.durationHours} hrs)
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-4 text-right">
-                <div>
-                  <div className="text-sm font-semibold text-[#172033]">
-                    {day.temperatureMax}° / {day.temperatureMin}°C
-                  </div>
-                  <div className="text-xs text-[#64748B] font-normal">
-                    {day.simpleAdvice}
-                  </div>
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* 8. Section F: Who needs extra care? */}
-      <div className="bg-white rounded-3xl border border-[#DCE6F2] p-5 sm:p-7 shadow-xs space-y-4">
-        <div>
-          <h3 className="text-base sm:text-lg font-semibold text-[#172033] tracking-tight flex items-center gap-2">
-            <Users className="w-4 h-4 text-blue-600" />
-            <span>Who needs extra care?</span>
-          </h3>
-          <p className="text-xs text-[#64748B] font-normal mt-0.5">
-            Certain individuals can be affected by heat more rapidly during high temperature periods.
-          </p>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {analysis.vulnerableCare.map((v) => (
-            <div key={v.id} className="p-3.5 rounded-2xl bg-[#F7FAFC] border border-[#DCE6F2] space-y-2">
-              <h4 className="font-semibold text-xs sm:text-sm text-[#172033] flex items-center gap-2">
-                <span className="w-2 h-2 rounded-full bg-blue-600 shrink-0" />
-                <span>{v.group}</span>
+            <div>
+              <h4 className="text-sm font-bold text-[#172033]">
+                Limit prolonged outdoor activity between {analysis.worstPeriod}
               </h4>
-              <p className="text-xs text-slate-600 font-normal leading-relaxed">
-                {v.riskDescription}
+              <p className="text-xs text-[#64748B] mt-1">
+                Peak sunlight and ambient thermal radiation will place severe strain on your cardiovascular system.
               </p>
-              <div className="text-xs font-medium text-blue-900 bg-blue-50/80 p-2.5 rounded-xl border border-blue-100 mt-2">
-                <strong className="font-semibold text-blue-950">Action:</strong> {v.keyAdvice}
-              </div>
             </div>
-          ))}
+          </div>
+
+          <div className="p-4 rounded-2xl bg-[#F8FAFC] border border-[#DCE6F2] flex items-start gap-3.5">
+            <div className="w-8 h-8 rounded-xl bg-blue-100 text-blue-700 font-bold flex items-center justify-center shrink-0 text-sm">
+              2
+            </div>
+            <div>
+              <h4 className="text-sm font-bold text-[#172033]">
+                Drink water regularly before feeling thirsty
+              </h4>
+              <p className="text-xs text-[#64748B] mt-1">
+                Aim for 250–300 ml of water every 30 minutes. Add lemon, coconut water, or ORS electrolytes if sweating heavily.
+              </p>
+            </div>
+          </div>
+
+          <div className="p-4 rounded-2xl bg-[#F8FAFC] border border-[#DCE6F2] flex items-start gap-3.5">
+            <div className="w-8 h-8 rounded-xl bg-emerald-100 text-emerald-700 font-bold flex items-center justify-center shrink-0 text-sm">
+              3
+            </div>
+            <div>
+              <h4 className="text-sm font-bold text-[#172033]">
+                Take breaks in a cool or shaded place
+              </h4>
+              <p className="text-xs text-[#64748B] mt-1">
+                Rest in shaded or ventilated indoor areas every 45–60 minutes during physical labor or errands.
+              </p>
+            </div>
+          </div>
+
+          <div className="p-4 rounded-2xl bg-[#F8FAFC] border border-[#DCE6F2] flex items-start gap-3.5">
+            <div className="w-8 h-8 rounded-xl bg-amber-100 text-amber-700 font-bold flex items-center justify-center shrink-0 text-sm">
+              4
+            </div>
+            <div>
+              <h4 className="text-sm font-bold text-[#172033]">
+                Outdoor activity is safer before 10 AM or after 5 PM
+              </h4>
+              <p className="text-xs text-[#64748B] mt-1">
+                Schedule morning walks, heavy labor, farm shifts, and construction before intense midday solar exposure.
+              </p>
+            </div>
+          </div>
         </div>
+
+        {/* Quick action button to plan the day */}
+        {onNavigateToPlan && (
+          <div className="pt-2 flex justify-end">
+            <button
+              onClick={onNavigateToPlan}
+              className="py-2.5 px-4 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-xs font-bold transition-all flex items-center gap-2 cursor-pointer"
+            >
+              <span>View Your Safe Activity Schedule</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </div>
+        )}
       </div>
 
-      {/* 9. Interactive Heat Map banner */}
-      <div className="bg-[#172033] text-white rounded-3xl p-5 sm:p-6 shadow-xs flex flex-wrap items-center justify-between gap-4">
-        <div className="space-y-1">
-          <div className="text-xs font-semibold uppercase tracking-wider text-blue-400 flex items-center gap-1.5">
-            <Compass className="w-4 h-4" />
-            <span>Interactive Heat Map</span>
+      {/* 6. SECTION: WILL YOUR BODY GET A BREAK TONIGHT? */}
+      <div className="bg-white rounded-3xl border border-[#DCE6F2] p-6 sm:p-8 shadow-2xs space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-xl sm:text-2xl font-bold text-[#172033] tracking-tight">
+              WILL YOUR BODY GET A BREAK TONIGHT?
+            </h2>
+            <p className="text-xs sm:text-sm text-[#64748B] mt-0.5">
+              Nighttime temperature determines whether your heart and body can dissipate accumulated heat stress.
+            </p>
           </div>
-          <h3 className="text-base sm:text-lg font-semibold tracking-tight">
-            Check heat stress in surrounding localities
-          </h3>
-          <p className="text-xs text-slate-300 font-normal max-w-md">
-            Explore microclimates, urban heat pockets, and nearby cooler zones across your region.
-          </p>
-        </div>
 
-        <button
-          onClick={onNavigateToMap}
-          className="py-2 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs shadow-xs transition-all flex items-center gap-2 cursor-pointer"
-        >
-          <span>Open Heat Map</span>
-          <ArrowRight className="w-4 h-4" />
-        </button>
-      </div>
-
-      {/* 10. Nighttime Thermal Recovery */}
-      <div className="bg-white rounded-3xl border border-[#DCE6F2] p-5 sm:p-7 shadow-xs space-y-4">
-        <div className="flex items-center justify-between border-b border-[#DCE6F2] pb-3">
-          <div className="flex items-center gap-2">
-            <Moon className="w-4 h-4 text-blue-600" />
-            <h3 className="text-base sm:text-lg font-semibold text-[#172033] tracking-tight">
-              Will your body get a break tonight?
-            </h3>
-          </div>
-          <span
-            className={`text-xs px-2.5 py-0.5 rounded-md font-semibold border ${
-              analysis.nightRecovery.status === 'Poor'
-                ? 'bg-rose-50 text-rose-700 border-rose-200'
+          <div
+            className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl border text-xs font-bold ${
+              analysis.nightRecovery.status === 'Good'
+                ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
                 : analysis.nightRecovery.status === 'Limited'
-                ? 'bg-amber-50 text-amber-700 border-amber-200'
-                : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                ? 'bg-amber-100 text-amber-800 border-amber-300'
+                : 'bg-rose-100 text-rose-800 border-rose-300'
             }`}
           >
-            {analysis.nightRecovery.status} Recovery
-          </span>
+            <Moon className="w-4 h-4" />
+            <span>{analysis.nightRecovery.status} Recovery</span>
+          </div>
         </div>
 
-        <div className="flex items-start gap-3">
-          <div className="p-2.5 rounded-2xl bg-blue-50 border border-blue-100 text-blue-600 shrink-0">
-            <Moon className="w-5 h-5" />
-          </div>
+        <div className="p-4 sm:p-5 rounded-2xl bg-[#F8FAFC] border border-[#DCE6F2] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1">
-            <h4 className="font-semibold text-xs sm:text-sm text-[#172033]">
-              {analysis.nightRecovery.headline} (Night Min: {analysis.nightRecovery.nightMinTemp}°C)
-            </h4>
-            <p className="text-xs text-slate-600 leading-relaxed font-normal">
+            <div className="text-xs font-semibold text-[#64748B]">
+              Expected Overnight Low
+            </div>
+            <div className="text-2xl font-bold text-[#172033]">
+              {convertTemp(analysis.nightRecovery.nightMinTemp)}°{tempUnit}
+              <span className="text-xs font-normal text-[#64748B] ml-2">
+                (Feels {convertTemp(analysis.nightRecovery.nightMinApparentTemp)}°{tempUnit})
+              </span>
+            </div>
+            <p className="text-xs sm:text-sm text-[#475569] leading-relaxed pt-1">
               {analysis.nightRecovery.explanation}
             </p>
           </div>
         </div>
+      </div>
 
-        <div className="p-3 rounded-2xl bg-[#F7FAFC] border border-[#DCE6F2] text-xs text-slate-600 flex items-center gap-2 font-normal">
-          <Heart className="w-4 h-4 text-rose-500 shrink-0" />
-          <span>
-            <strong className="font-semibold text-slate-700">Health Note:</strong> When night temperatures stay above 25°C, the cardiovascular system cannot drop into restorative recovery sleep.
-          </span>
+      {/* 7. SECTION: WHAT ABOUT THE NEXT 5 DAYS? */}
+      <div className="bg-white rounded-3xl border border-[#DCE6F2] p-6 sm:p-8 shadow-2xs space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-xl sm:text-2xl font-bold text-[#172033] tracking-tight">
+              WHAT ABOUT THE NEXT 5 DAYS?
+            </h2>
+            <p className="text-xs sm:text-sm text-[#64748B] mt-0.5">
+              Multi-day outlook: {analysis.cumulativeHeat.headline} ({analysis.cumulativeHeat.status})
+            </p>
+          </div>
+
+          <button
+            onClick={onNavigateToForecast}
+            className="py-2 px-3.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold border border-blue-200 transition-all flex items-center gap-1.5 cursor-pointer self-start sm:self-center"
+          >
+            <span>Full Hourly Outlook</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        {/* 5 Day Cards Grid */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
+          {analysis.next5Days.map((day, idx) => (
+            <div
+              key={day.date}
+              className="p-4 rounded-2xl bg-[#F8FAFC] border border-[#DCE6F2] flex flex-col justify-between space-y-3 hover:border-blue-300 transition-all"
+            >
+              <div>
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-[#172033]">
+                    {idx === 0 ? 'Today' : day.dayName}
+                  </span>
+                  {renderWeatherIcon(day.weatherCode, true, 'w-4 h-4')}
+                </div>
+                <div className="text-[11px] text-[#64748B] mt-0.5">
+                  {new Date(day.date).toLocaleDateString([], { month: 'short', day: 'numeric' })}
+                </div>
+              </div>
+
+              {/* Day Risk Badge */}
+              <div className={`px-2 py-1 rounded-lg text-xs font-bold text-center border ${day.badgeClass}`}>
+                {day.riskLevel} Risk
+              </div>
+
+              <div className="space-y-1 text-xs">
+                <div className="flex justify-between text-[#172033]">
+                  <span className="text-[#64748B]">Max / Min</span>
+                  <span className="font-bold">
+                    {convertTemp(day.temperatureMax)}° / {convertTemp(day.temperatureMin)}°
+                  </span>
+                </div>
+                <div className="flex justify-between text-[#172033]">
+                  <span className="text-[#64748B]">Worst Window</span>
+                  <span className="font-semibold">{day.worstTime}</span>
+                </div>
+                <div className="flex justify-between text-[#172033]">
+                  <span className="text-[#64748B]">Duration</span>
+                  <span className="font-semibold">~{day.durationHours}h</span>
+                </div>
+              </div>
+
+              <div className="text-[11px] text-[#475569] bg-white p-2 rounded-xl border border-[#DCE6F2] leading-tight">
+                {day.simpleAdvice}
+              </div>
+            </div>
+          ))}
         </div>
       </div>
 
-      {/* 11. Cumulative Multi-Day Heat Trend */}
-      <div className="bg-white rounded-3xl border border-[#DCE6F2] p-5 sm:p-7 shadow-xs space-y-4">
-        <div className="flex items-center justify-between border-b border-[#DCE6F2] pb-3">
-          <div className="flex items-center gap-2">
-            {analysis.cumulativeHeat.status.includes('building') ? (
-              <TrendingUp className="w-4 h-4 text-rose-500" />
-            ) : analysis.cumulativeHeat.status.includes('easing') ? (
-              <TrendingDown className="w-4 h-4 text-emerald-500" />
-            ) : (
-              <Activity className="w-4 h-4 text-blue-600" />
-            )}
-            <h3 className="text-base sm:text-lg font-semibold text-[#172033] tracking-tight">
-              Multi-Day Heat Trend
+      {/* 8. THE CORE DIFFERENCE: WEATHER APP vs HEATSHIELD AI */}
+      <div className="bg-gradient-to-br from-[#1E293B] to-[#0F172A] text-white rounded-3xl p-6 sm:p-8 shadow-xs space-y-6">
+        <div className="flex items-center gap-2.5">
+          <div className="p-2 rounded-xl bg-blue-600 text-white">
+            <Shield className="w-5 h-5" />
+          </div>
+          <div>
+            <h3 className="text-lg sm:text-xl font-bold tracking-tight">
+              The HeatShield AI Difference
             </h3>
+            <p className="text-xs text-slate-400">
+              Weather is the raw input. Human heat impact is the product.
+            </p>
           </div>
-          <span className="text-xs font-medium text-slate-700 bg-slate-100 px-2.5 py-0.5 rounded-md border border-slate-200">
-            {analysis.cumulativeHeat.status}
-          </span>
         </div>
 
-        <div className="space-y-1">
-          <h4 className="font-semibold text-xs sm:text-sm text-[#172033]">
-            {analysis.cumulativeHeat.headline}
-          </h4>
-          <p className="text-xs text-slate-600 leading-relaxed font-normal">
-            {analysis.cumulativeHeat.explanation}
-          </p>
-        </div>
-
-        <div className="grid grid-cols-2 gap-3 pt-1">
-          <div className="bg-[#F7FAFC] p-3 rounded-2xl border border-[#DCE6F2]">
-            <span className="text-xs font-normal text-[#64748B] block">Next 3-Day Avg High</span>
-            <div className="text-base font-semibold text-[#172033] mt-0.5">
-              {analysis.cumulativeHeat.avgMax3Days}°C
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {/* Normal Weather App */}
+          <div className="p-5 rounded-2xl bg-slate-800/80 border border-slate-700/80 space-y-2">
+            <div className="text-xs font-bold text-slate-400 uppercase tracking-wider">
+              A Normal Weather App Says
             </div>
+            <div className="text-base font-semibold text-slate-200 pt-1">
+              "{convertTemp(current.temperature)}°C, Humidity {current.relativeHumidity}%, Wind {current.windSpeed} km/h"
+            </div>
+            <p className="text-xs text-slate-400 leading-relaxed pt-1">
+              Raw meteorological numbers that don't explain biological heat strain or when it is dangerous for you.
+            </p>
           </div>
-          <div className="bg-[#F7FAFC] p-3 rounded-2xl border border-[#DCE6F2]">
-            <span className="text-xs font-normal text-[#64748B] block">Next 5-Day Avg High</span>
-            <div className="text-base font-semibold text-[#172033] mt-0.5">
-              {analysis.cumulativeHeat.avgMax5Days}°C
+
+          {/* HeatShield AI */}
+          <div className="p-5 rounded-2xl bg-blue-950/80 border border-blue-500/40 space-y-2 relative overflow-hidden">
+            <div className="flex items-center justify-between">
+              <div className="text-xs font-bold text-blue-300 uppercase tracking-wider">
+                HeatShield AI Tells You
+              </div>
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-600 text-white uppercase">
+                Validated ML
+              </span>
+            </div>
+
+            <div className="space-y-1.5 pt-1 text-xs sm:text-sm text-blue-100">
+              <div className="font-bold text-amber-300">
+                • CURRENT HEAT RISK: {analysis.riskLevel.toUpperCase()} — {analysis.riskScore}/100
+              </div>
+              <div>
+                • <strong className="text-white">Worst Time:</strong> {analysis.worstPeriod} (~{analysis.heatDurationHours} hours)
+              </div>
+              <div>
+                • <strong className="text-white">Why:</strong> {analysis.factors.summaryExplanation}
+              </div>
+              <div>
+                • <strong className="text-white">What This Means:</strong> {analysis.shortSummary}
+              </div>
+              <div>
+                • <strong className="text-white">What To Do:</strong> Limit prolonged outdoor exposure during peak period.
+              </div>
             </div>
           </div>
         </div>
       </div>
 
-      {/* 12. Expandable Scientific Details Accordion */}
-      <div className="bg-white rounded-3xl border border-[#DCE6F2] p-5 sm:p-6 shadow-xs space-y-4">
+      {/* 9. TRANSPARENT SCIENTIFIC & ML DATA VERIFICATION (Expandable) */}
+      <div className="bg-white rounded-3xl border border-[#DCE6F2] p-5 sm:p-6 shadow-2xs">
         <button
           onClick={() => setShowScientificDetails(!showScientificDetails)}
           className="w-full flex items-center justify-between text-left cursor-pointer group"
         >
-          <div className="flex items-center gap-2.5">
-            <Activity className="w-5 h-5 text-blue-600" />
+          <div className="flex items-center gap-3">
+            <div className="p-2 rounded-xl bg-slate-100 group-hover:bg-blue-50 text-[#64748B] group-hover:text-blue-600 transition-colors">
+              <Sparkles className="w-4 h-4" />
+            </div>
             <div>
-              <h3 className="text-sm sm:text-base font-semibold text-[#172033] group-hover:text-blue-600 transition-colors">
-                Scientific Details & Meteorological Verification
-              </h3>
-              <p className="text-xs text-[#64748B] font-normal">
-                Inspect raw biometeorological parameters (UTCI, WBGT, NOAA Heat Index)
+              <h4 className="text-sm font-bold text-[#172033] group-hover:text-blue-700 transition-colors">
+                View Scientific Indices & Machine Learning Validation
+              </h4>
+              <p className="text-xs text-[#64748B]">
+                COST 730 UTCI, ISO 7243 WBGT, NOAA Rothfusz Heat Index & Tetens Vapor Pressure
               </p>
             </div>
           </div>
-          <div className="p-1.5 rounded-xl bg-slate-100 text-slate-600 group-hover:bg-blue-50 group-hover:text-blue-600 transition-all">
-            {showScientificDetails ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-          </div>
+          {showScientificDetails ? (
+            <ChevronUp className="w-5 h-5 text-[#64748B]" />
+          ) : (
+            <ChevronDown className="w-5 h-5 text-[#64748B]" />
+          )}
         </button>
 
         {showScientificDetails && (
-          <div className="pt-4 border-t border-[#DCE6F2] space-y-4 text-xs">
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-              <div className="bg-[#F7FAFC] p-3 rounded-2xl border border-[#DCE6F2]">
-                <span className="text-[11px] text-[#64748B] font-normal block">UTCI Stress</span>
-                <div className="text-base font-semibold text-[#172033] mt-0.5">
+          <div className="mt-5 pt-5 border-t border-[#DCE6F2] space-y-4">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="p-3.5 rounded-xl bg-[#F8FAFC] border border-[#DCE6F2]">
+                <div className="text-[11px] font-semibold text-[#64748B]">UTCI Equivalent</div>
+                <div className="text-lg font-bold text-[#172033] mt-0.5">
                   {analysis.scientificDetails.utciC}°C
                 </div>
-                <div className="text-[11px] text-blue-700 font-medium mt-0.5">
+                <div className="text-[10px] text-[#64748B]">
                   {analysis.scientificDetails.utciStressCategory}
                 </div>
               </div>
 
-              <div className="bg-[#F7FAFC] p-3 rounded-2xl border border-[#DCE6F2]">
-                <span className="text-[11px] text-[#64748B] font-normal block">WBGT (Outdoor)</span>
-                <div className="text-base font-semibold text-[#172033] mt-0.5">
+              <div className="p-3.5 rounded-xl bg-[#F8FAFC] border border-[#DCE6F2]">
+                <div className="text-[11px] font-semibold text-[#64748B]">Outdoor WBGT</div>
+                <div className="text-lg font-bold text-[#172033] mt-0.5">
                   {analysis.scientificDetails.wbgtC}°C
                 </div>
-                <div className="text-[11px] text-[#64748B] font-normal mt-0.5">
-                  ISO 7243 Liljegren
+                <div className="text-[10px] text-[#64748B]">
+                  ISO 7243 Work Standard
                 </div>
               </div>
 
-              <div className="bg-[#F7FAFC] p-3 rounded-2xl border border-[#DCE6F2]">
-                <span className="text-[11px] text-[#64748B] font-normal block">NOAA Heat Index</span>
-                <div className="text-base font-semibold text-[#172033] mt-0.5">
+              <div className="p-3.5 rounded-xl bg-[#F8FAFC] border border-[#DCE6F2]">
+                <div className="text-[11px] font-semibold text-[#64748B]">NOAA Heat Index</div>
+                <div className="text-lg font-bold text-[#172033] mt-0.5">
                   {analysis.scientificDetails.heatIndexC}°C
                 </div>
-                <div className="text-[11px] text-[#64748B] font-normal mt-0.5">
-                  Rothfusz Formula
+                <div className="text-[10px] text-[#64748B]">
+                  Rothfusz Multi-order
                 </div>
               </div>
 
-              <div className="bg-[#F7FAFC] p-3 rounded-2xl border border-[#DCE6F2]">
-                <span className="text-[11px] text-[#64748B] font-normal block">Vapor Pressure</span>
-                <div className="text-base font-semibold text-[#172033] mt-0.5">
+              <div className="p-3.5 rounded-xl bg-[#F8FAFC] border border-[#DCE6F2]">
+                <div className="text-[11px] font-semibold text-[#64748B]">Vapor Pressure</div>
+                <div className="text-lg font-bold text-[#172033] mt-0.5">
                   {analysis.scientificDetails.vaporPressureKPa} kPa
                 </div>
-                <div className="text-[11px] text-[#64748B] font-normal mt-0.5">
-                  Atmospheric Moisture
+                <div className="text-[10px] text-[#64748B]">
+                  Tetens Equation
                 </div>
               </div>
             </div>
 
-            <div className="p-4 rounded-2xl bg-[#EFF6FF] border border-blue-100 text-slate-800 space-y-2">
-              <h5 className="font-semibold text-xs uppercase tracking-wider text-blue-900">
-                About the Scientific Model
-              </h5>
-              <p className="leading-relaxed font-normal text-xs text-slate-700">
-                HeatShield AI translates raw weather inputs through peer-reviewed biometeorological algorithms. Unlike simple temperature displays, this system computes human thermo-regulatory load by coupling ambient temperature with moisture evaporation barriers (Tetens/Rothfusz) and solar radiative load (Bröde et al., 2012).
-              </p>
+            <div className="flex items-center justify-between text-xs text-[#64748B] pt-2">
+              <span>Data Engine: {analysis.scientificDetails.source}</span>
               {onOpenDataScience && (
                 <button
                   onClick={onOpenDataScience}
-                  className="text-blue-700 hover:text-blue-900 font-semibold underline flex items-center gap-1 cursor-pointer pt-1"
+                  className="text-blue-600 font-semibold hover:underline flex items-center gap-1 cursor-pointer"
                 >
-                  <span>Read complete Data & Science documentation</span>
+                  <span>Open Full Methodology Documentation</span>
                   <ExternalLink className="w-3 h-3" />
                 </button>
               )}
             </div>
           </div>
         )}
-      </div>
-
-      {/* 13. Discreet Meteorological Source & Timestamp */}
-      <div className="text-center space-y-1 pt-2 text-xs text-[#64748B] font-normal">
-        <div className="flex items-center justify-center gap-2 flex-wrap">
-          <span>Weather data source: <strong className="font-semibold text-[#172033]">Open-Meteo API</strong></span>
-          <span>•</span>
-          <span>Observation: {sourceTimestamp || new Date().toISOString()}</span>
-        </div>
-        <p className="text-[11px] text-slate-400">
-          HeatShield AI strictly uses verified meteorological data for human heat safety.
-        </p>
       </div>
     </div>
   );

@@ -7,6 +7,7 @@ import { INDIAN_CITIES } from './src/data/cityData';
 import { fetchLiveCityWeather, processCityWardImpactProfiles } from './src/services/weatherApi';
 import { optimize_resource_allocation, simulate_intervention_outcomes } from './src/utils/optimizationEngine';
 import { ActiveInterventionConfig, ResourceConstraints } from './src/types';
+import { predictHeatStress, getModelValidationInfo } from './src/services/mlPredictionService';
 
 dotenv.config();
 
@@ -39,6 +40,31 @@ app.get('/api/health', (req, res) => {
     timestamp: new Date().toISOString(),
     citiesAvailable: INDIAN_CITIES.map((c) => ({ id: c.id, name: c.name, state: c.state }))
   });
+});
+
+// ML Model Serving Endpoints (Sections 17, 18, 39, 47)
+app.post('/api/ml/predict', (req, res) => {
+  try {
+    const input = req.body;
+    if (input.temperature === undefined || input.relativeHumidity === undefined) {
+      return res.status(400).json({ error: 'Missing required temperature or relativeHumidity parameters' });
+    }
+    const prediction = predictHeatStress(input);
+    res.json(prediction);
+  } catch (error) {
+    console.error('ML Prediction error:', error);
+    res.status(500).json({ error: 'Failed to execute ML prediction' });
+  }
+});
+
+app.get('/api/ml/model-info', (req, res) => {
+  try {
+    const info = getModelValidationInfo();
+    res.json(info);
+  } catch (error) {
+    console.error('Error fetching ML model info:', error);
+    res.status(500).json({ error: 'Failed to retrieve model validation report' });
+  }
 });
 
 // 2. Live Weather & Ward Impact Profiles for a selected city

@@ -1,6 +1,6 @@
 /**
- * Location Setup & Change Location Modal
- * Visual Style: Clean Light Blue + White (#2563EB, #EFF6FF, #F7FAFC, #FFFFFF, #172033)
+ * Location Setup & Selection Modal
+ * Strict GPS-First Architecture with Exact Coordinate Reverse-Geocoding
  */
 
 import React, { useState } from 'react';
@@ -12,8 +12,10 @@ import {
   X,
   Loader2,
   AlertCircle,
+  Shield,
+  Compass,
   CheckCircle2,
-  ChevronRight,
+  RefreshCw,
 } from 'lucide-react';
 import { GeocodingResult, UserLocation } from '../../types/weather';
 import { reverseGeocode, searchLocations } from '../../services/openMeteoService';
@@ -27,6 +29,8 @@ interface LocationSetupModalProps {
   onClose?: () => void;
 }
 
+type GpsErrorState = 'PERMISSION_DENIED' | 'POSITION_UNAVAILABLE' | 'TIMEOUT' | 'UNKNOWN' | null;
+
 export const LocationSetupModal: React.FC<LocationSetupModalProps> = ({
   isOpen,
   isOnboarding = false,
@@ -34,11 +38,10 @@ export const LocationSetupModal: React.FC<LocationSetupModalProps> = ({
   onLocationSelected,
   onClose,
 }) => {
-  const [activeTab, setActiveTab] = useState<'options' | 'search' | 'map'>(
-    isOnboarding ? 'options' : 'search'
-  );
+  const [activeTab, setActiveTab] = useState<'gps' | 'search' | 'map'>('gps');
   const [isDetectingGPS, setIsDetectingGPS] = useState(false);
-  const [gpsError, setGpsError] = useState<string | null>(null);
+  const [gpsErrorType, setGpsErrorType] = useState<GpsErrorState>(null);
+  const [detectedLocationPreview, setDetectedLocationPreview] = useState<UserLocation | null>(null);
 
   // Search state
   const [searchQuery, setSearchQuery] = useState('');
@@ -47,16 +50,19 @@ export const LocationSetupModal: React.FC<LocationSetupModalProps> = ({
 
   if (!isOpen) return null;
 
-  // Handle GPS detection using browser Geolocation API
+  // Real Geolocation flow with High Accuracy
   const handleDetectGPS = () => {
-    setGpsError(null);
+    setGpsErrorType(null);
+    setDetectedLocationPreview(null);
 
     if (!navigator.geolocation) {
-      setGpsError('Geolocation is not supported by your browser.');
+      setGpsErrorType('POSITION_UNAVAILABLE');
+      console.warn('[HeatShield Location] Geolocation API not supported by browser');
       return;
     }
 
     setIsDetectingGPS(true);
+    console.log('[HeatShield Location] GPS permission: requesting...');
 
     navigator.geolocation.getCurrentPosition(
       async (position) => {
@@ -64,29 +70,43 @@ export const LocationSetupModal: React.FC<LocationSetupModalProps> = ({
           const lat = position.coords.latitude;
           const lng = position.coords.longitude;
 
+          console.log('[HeatShield Location] GPS permission: granted');
+          console.log('[HeatShield Location] Latitude:', lat);
+          console.log('[HeatShield Location] Longitude:', lng);
+
           const place = await reverseGeocode(lat, lng);
 
           const loc: UserLocation = {
             latitude: lat,
             longitude: lng,
             locationName: place.locationName,
+            locality: place.locality,
+            district: place.district,
+            mandal: place.mandal,
+            subdistrict: place.subdistrict,
             city: place.city,
             state: place.state,
-            country: place.country,
+            country: place.country || 'India',
+            accuracy: position.coords.accuracy,
             source: 'gps',
             timestamp: new Date().toISOString(),
           };
 
           setIsDetectingGPS(false);
+          setDetectedLocationPreview(loc);
+
+          // Complete selection
           onLocationSelected(loc);
         } catch (err) {
-          console.error('Error reverse geocoding GPS coordinates:', err);
+          console.error('[HeatShield Location] Error reverse geocoding GPS coordinates:', err);
           const loc: UserLocation = {
             latitude: position.coords.latitude,
             longitude: position.coords.longitude,
-            locationName: 'My Current Location',
-            city: 'Detected City',
+            locationName: `${position.coords.latitude.toFixed(4)}°N, ${position.coords.longitude.toFixed(4)}°E`,
+            locality: 'Live GPS Location',
+            city: 'Live GPS Coordinates',
             country: 'India',
+            accuracy: position.coords.accuracy,
             source: 'gps',
             timestamp: new Date().toISOString(),
           };
@@ -96,26 +116,28 @@ export const LocationSetupModal: React.FC<LocationSetupModalProps> = ({
       },
       (error) => {
         setIsDetectingGPS(false);
-        console.warn('Geolocation error:', error);
+        console.warn('[HeatShield Location] GPS permission or detection error:', error);
+
         if (error.code === error.PERMISSION_DENIED) {
-          setGpsError("We couldn't access your location. Please choose manually.");
+          console.log('[HeatShield Location] GPS permission: denied');
+          setGpsErrorType('PERMISSION_DENIED');
         } else if (error.code === error.POSITION_UNAVAILABLE) {
-          setGpsError('Location information is currently unavailable.');
+          setGpsErrorType('POSITION_UNAVAILABLE');
         } else if (error.code === error.TIMEOUT) {
-          setGpsError('Location request timed out. Please try searching manually.');
+          setGpsErrorType('TIMEOUT');
         } else {
-          setGpsError("We couldn't access your location.");
+          setGpsErrorType('UNKNOWN');
         }
       },
       {
         enableHighAccuracy: true,
-        timeout: 10000,
-        maximumAge: 60000,
+        timeout: 15000,
+        maximumAge: 0, // Always request fresh GPS fix
       }
     );
   };
 
-  // Handle Search Execution
+  // Search input handler
   const handleSearchChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const val = e.target.value;
     setSearchQuery(val);
@@ -126,7 +148,7 @@ export const LocationSetupModal: React.FC<LocationSetupModalProps> = ({
         const results = await searchLocations(val);
         setSearchResults(results);
       } catch (err) {
-        console.error('Search error:', err);
+        console.error('[HeatShield Location] Search error:', err);
       } finally {
         setIsSearching(false);
       }
@@ -140,6 +162,8 @@ export const LocationSetupModal: React.FC<LocationSetupModalProps> = ({
       latitude: item.latitude,
       longitude: item.longitude,
       locationName: item.name,
+      locality: item.name,
+      district: item.admin2 || item.admin1,
       city: item.name,
       state: item.admin1,
       country: item.country || 'India',
@@ -149,39 +173,33 @@ export const LocationSetupModal: React.FC<LocationSetupModalProps> = ({
     onLocationSelected(loc);
   };
 
+  const handleSelectFromMap = (location: UserLocation) => {
+    onLocationSelected(location);
+  };
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs animate-in fade-in duration-200">
-      <div className="bg-white rounded-3xl shadow-lg border border-[#DCE6F2] w-full max-w-lg overflow-hidden flex flex-col max-h-[90vh]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
+      <div className="bg-white rounded-3xl shadow-2xl border border-[#DCE6F2] w-full max-w-lg overflow-hidden flex flex-col max-h-[92vh]">
         {/* Header */}
-        <div className="p-5 sm:p-6 border-b border-[#DCE6F2] flex items-start justify-between gap-3">
-          <div>
-            {isOnboarding ? (
-              <>
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 text-xs font-medium mb-1.5 border border-blue-100">
-                  <MapPin className="w-3.5 h-3.5" />
-                  First Time Setup
-                </div>
-                <h2 className="text-xl sm:text-2xl font-semibold text-[#172033]">
-                  Where are you?
-                </h2>
-                <p className="text-xs text-[#64748B] mt-0.5 font-normal">
-                  We calculate real heat stress and thermal recovery for your exact location.
-                </p>
-              </>
-            ) : (
-              <>
-                <h2 className="text-xl font-semibold text-[#172033]">Select Location</h2>
-                <p className="text-xs text-[#64748B] mt-0.5 font-normal">
-                  Choose an area to see live heat risk, peak periods, and recovery.
-                </p>
-              </>
-            )}
+        <div className="p-5 sm:p-6 border-b border-[#DCE6F2] flex items-start justify-between gap-3 bg-[#F8FAFC]">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-2xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+              <Shield className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-lg sm:text-xl font-bold text-[#172033]">
+                Allow HeatShield to use your location
+              </h2>
+              <p className="text-xs text-[#64748B] mt-0.5 font-normal">
+                Know the heat. Stay safe. We calculate exact physiological heat stress for your precise coordinates.
+              </p>
+            </div>
           </div>
 
           {!isOnboarding && onClose && (
             <button
               onClick={onClose}
-              className="p-2 rounded-xl text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer"
+              className="p-1.5 rounded-xl text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer"
             >
               <X className="w-5 h-5" />
             </button>
@@ -189,134 +207,208 @@ export const LocationSetupModal: React.FC<LocationSetupModalProps> = ({
         </div>
 
         {/* Tab Navigation */}
-        <div className="flex border-b border-[#DCE6F2] bg-[#F7FAFC] p-1.5 gap-1">
+        <div className="flex border-b border-[#DCE6F2] bg-[#F1F5F9] p-1.5 gap-1">
           <button
             id="tab-location-gps"
-            onClick={() => setActiveTab('options')}
-            className={`flex-1 py-1.5 px-3 rounded-xl text-xs font-medium transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
-              activeTab === 'options'
-                ? 'bg-white text-[#172033] shadow-xs font-semibold'
+            onClick={() => setActiveTab('gps')}
+            className={`flex-1 py-2 px-3 rounded-xl text-xs font-semibold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+              activeTab === 'gps'
+                ? 'bg-white text-blue-700 shadow-xs'
                 : 'text-[#64748B] hover:text-[#172033]'
             }`}
           >
-            <Navigation className="w-3.5 h-3.5 text-blue-600" />
-            <span>GPS Auto</span>
+            <Navigation className="w-3.5 h-3.5" />
+            <span>Use Current Location</span>
           </button>
 
           <button
             id="tab-location-search"
             onClick={() => setActiveTab('search')}
-            className={`flex-1 py-1.5 px-3 rounded-xl text-xs font-medium transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+            className={`flex-1 py-2 px-3 rounded-xl text-xs font-semibold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
               activeTab === 'search'
-                ? 'bg-white text-[#172033] shadow-xs font-semibold'
+                ? 'bg-white text-blue-700 shadow-xs'
                 : 'text-[#64748B] hover:text-[#172033]'
             }`}
           >
-            <Search className="w-3.5 h-3.5 text-blue-600" />
-            <span>Search Place</span>
+            <Search className="w-3.5 h-3.5" />
+            <span>Search Location</span>
           </button>
 
           <button
             id="tab-location-map"
             onClick={() => setActiveTab('map')}
-            className={`flex-1 py-1.5 px-3 rounded-xl text-xs font-medium transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+            className={`flex-1 py-2 px-3 rounded-xl text-xs font-semibold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
               activeTab === 'map'
-                ? 'bg-white text-[#172033] shadow-xs font-semibold'
+                ? 'bg-white text-blue-700 shadow-xs'
                 : 'text-[#64748B] hover:text-[#172033]'
             }`}
           >
-            <Map className="w-3.5 h-3.5 text-blue-600" />
-            <span>Interactive Map</span>
+            <Map className="w-3.5 h-3.5" />
+            <span>Choose on Map</span>
           </button>
         </div>
 
         {/* Content Area */}
         <div className="p-5 sm:p-6 overflow-y-auto flex-1">
-          {/* OPTION 1: GPS Auto Detect */}
-          {activeTab === 'options' && (
+          {/* TAB 1: GPS Live Detection */}
+          {activeTab === 'gps' && (
             <div className="space-y-4">
-              <div className="bg-[#EFF6FF] border border-blue-100 rounded-2xl p-5 text-center space-y-3.5">
-                <div className="w-12 h-12 bg-white rounded-2xl shadow-xs border border-blue-200 mx-auto flex items-center justify-center text-blue-600">
-                  <Navigation className={`w-6 h-6 ${isDetectingGPS ? 'animate-pulse' : ''}`} />
-                </div>
-                <div>
-                  <h3 className="font-semibold text-[#172033] text-sm sm:text-base">Use My Current Location</h3>
-                  <p className="text-xs text-[#64748B] mt-1 max-w-xs mx-auto font-normal">
-                    We will ask for browser location permission to detect your locality automatically.
-                  </p>
-                </div>
-
-                <button
-                  id="btn-use-my-location"
-                  onClick={handleDetectGPS}
-                  disabled={isDetectingGPS}
-                  className="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-medium text-xs shadow-xs transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
-                >
-                  {isDetectingGPS ? (
-                    <>
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      <span>Detecting location...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Navigation className="w-3.5 h-3.5" />
-                      <span>Detect Location</span>
-                    </>
-                  )}
-                </button>
-              </div>
-
-              {/* Permission Denied / GPS Error Message */}
-              {gpsError && (
-                <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 space-y-2">
-                  <div className="flex items-start gap-2 text-rose-700 text-xs font-medium">
-                    <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-                    <span>{gpsError}</span>
+              {/* Primary GPS Prompt Box */}
+              {!gpsErrorType && (
+                <div className="bg-gradient-to-b from-blue-50/70 to-white border border-blue-200/80 rounded-2xl p-6 text-center space-y-4 shadow-xs">
+                  <div className="w-14 h-14 bg-blue-600 rounded-2xl shadow-md mx-auto flex items-center justify-center text-white">
+                    <Compass className={`w-7 h-7 ${isDetectingGPS ? 'animate-spin' : ''}`} />
                   </div>
-                  <button
-                    onClick={() => setActiveTab('search')}
-                    className="text-xs font-semibold text-rose-700 bg-white border border-rose-200 px-3 py-1 rounded-lg shadow-2xs hover:bg-rose-50 cursor-pointer"
-                  >
-                    Choose manually from list
-                  </button>
+
+                  <div>
+                    <h3 className="font-bold text-[#172033] text-base">
+                      Exact Location First
+                    </h3>
+                    <p className="text-xs text-[#64748B] mt-1 max-w-sm mx-auto">
+                      HeatShield uses your real device GPS coordinates (<span className="font-mono">latitude, longitude</span>) to query high-resolution meteorological models for heat index, wet-bulb globe temperature, and night recovery.
+                    </p>
+                  </div>
+
+                  <div className="pt-2 space-y-2">
+                    <button
+                      id="btn-use-my-location-primary"
+                      onClick={handleDetectGPS}
+                      disabled={isDetectingGPS}
+                      className="w-full py-3 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 active:scale-[0.99] text-white font-bold text-sm shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                    >
+                      {isDetectingGPS ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                          <span>Acquiring High-Accuracy GPS...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Navigation className="w-4 h-4" />
+                          <span>Use My Current Location</span>
+                        </>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('search')}
+                      className="w-full py-2.5 px-4 rounded-xl bg-white hover:bg-slate-50 border border-[#DCE6F2] text-[#172033] font-semibold text-xs transition-colors cursor-pointer"
+                    >
+                      Choose Location Manually
+                    </button>
+                  </div>
                 </div>
               )}
 
-              <div className="relative py-1">
-                <div className="absolute inset-0 flex items-center">
-                  <div className="w-full border-t border-[#DCE6F2]"></div>
-                </div>
-                <div className="relative flex justify-center text-xs uppercase">
-                  <span className="bg-white px-2 text-[#64748B] font-medium text-[11px]">Or choose manually</span>
-                </div>
-              </div>
+              {/* ERROR STATE: PERMISSION_DENIED */}
+              {gpsErrorType === 'PERMISSION_DENIED' && (
+                <div className="p-5 rounded-2xl bg-amber-50 border border-amber-200 text-left space-y-3.5">
+                  <div className="flex items-start gap-3">
+                    <div className="p-2 rounded-xl bg-amber-100 text-amber-700 shrink-0">
+                      <AlertCircle className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h4 className="font-bold text-amber-900 text-sm">
+                        Location access is turned off.
+                      </h4>
+                      <p className="text-xs text-amber-800 mt-1">
+                        Please grant location permission in your browser or device settings to enable automatic GPS tracking, or select your location manually.
+                      </p>
+                    </div>
+                  </div>
 
-              {/* Secondary Option: Choose Manually */}
-              <div className="grid grid-cols-2 gap-2.5">
-                <button
-                  onClick={() => setActiveTab('search')}
-                  className="p-3 rounded-xl border border-[#DCE6F2] hover:bg-[#F7FAFC] transition-all text-left space-y-0.5 cursor-pointer"
-                >
-                  <Search className="w-4 h-4 text-blue-600" />
-                  <div className="font-semibold text-xs text-[#172033]">Search Place</div>
-                  <div className="text-[11px] text-[#64748B] font-normal">City or district name</div>
-                </button>
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <button
+                      onClick={handleDetectGPS}
+                      className="py-2 px-3.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer shadow-xs"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      <span>Allow Location (Try Again)</span>
+                    </button>
+                    <button
+                      onClick={() => setActiveTab('search')}
+                      className="py-2 px-3.5 rounded-xl bg-white hover:bg-slate-50 border border-amber-200 text-amber-900 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Search className="w-3.5 h-3.5" />
+                      <span>Search Manually</span>
+                    </button>
+                    <button
+                      onClick={() => setActiveTab('map')}
+                      className="py-2 px-3.5 rounded-xl bg-white hover:bg-slate-50 border border-amber-200 text-amber-900 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Map className="w-3.5 h-3.5" />
+                      <span>Choose on Map</span>
+                    </button>
+                  </div>
+                </div>
+              )}
 
-                <button
-                  onClick={() => setActiveTab('map')}
-                  className="p-3 rounded-xl border border-[#DCE6F2] hover:bg-[#F7FAFC] transition-all text-left space-y-0.5 cursor-pointer"
-                >
-                  <Map className="w-4 h-4 text-blue-600" />
-                  <div className="font-semibold text-xs text-[#172033]">Choose on Map</div>
-                  <div className="text-[11px] text-[#64748B] font-normal">Interactive live pin</div>
-                </button>
-              </div>
+              {/* ERROR STATE: POSITION_UNAVAILABLE or TIMEOUT */}
+              {(gpsErrorType === 'POSITION_UNAVAILABLE' || gpsErrorType === 'TIMEOUT' || gpsErrorType === 'UNKNOWN') && (
+                <div className="p-5 rounded-2xl bg-rose-50 border border-rose-200 text-left space-y-3.5">
+                  <div className="flex items-start gap-3">
+                    <div className="p-2 rounded-xl bg-rose-100 text-rose-700 shrink-0">
+                      <AlertCircle className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h4 className="font-bold text-rose-900 text-sm">
+                        {gpsErrorType === 'POSITION_UNAVAILABLE'
+                          ? 'Your device location could not be detected.'
+                          : 'We couldn’t detect your location.'}
+                      </h4>
+                      <p className="text-xs text-rose-800 mt-1">
+                        Please check that location services / GPS are enabled and try again, or search for your locality directly.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <button
+                      onClick={handleDetectGPS}
+                      className="py-2 px-3.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer shadow-xs"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      <span>Try Again</span>
+                    </button>
+                    <button
+                      onClick={() => setActiveTab('search')}
+                      className="py-2 px-3.5 rounded-xl bg-white hover:bg-slate-50 border border-rose-200 text-rose-900 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Search className="w-3.5 h-3.5" />
+                      <span>Search Manually</span>
+                    </button>
+                    <button
+                      onClick={() => setActiveTab('map')}
+                      className="py-2 px-3.5 rounded-xl bg-white hover:bg-slate-50 border border-rose-200 text-rose-900 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Map className="w-3.5 h-3.5" />
+                      <span>Choose on Map</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Current Active Location Info if any */}
+              {currentLocation && (
+                <div className="p-3.5 rounded-2xl bg-[#F8FAFC] border border-[#DCE6F2] flex items-center justify-between text-xs">
+                  <div className="flex items-center gap-2">
+                    <MapPin className="w-4 h-4 text-blue-600" />
+                    <div>
+                      <span className="text-[#64748B]">Currently active: </span>
+                      <span className="font-semibold text-[#172033]">{currentLocation.locationName}</span>
+                    </div>
+                  </div>
+                  <span className="text-[10px] font-mono text-[#64748B]">
+                    {currentLocation.latitude.toFixed(3)}°, {currentLocation.longitude.toFixed(3)}°
+                  </span>
+                </div>
+              )}
             </div>
           )}
 
-          {/* OPTION 2: Search autocomplete */}
+          {/* TAB 2: Search by Name */}
           {activeTab === 'search' && (
-            <div className="space-y-3.5">
+            <div className="space-y-4">
               <div className="relative">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
@@ -325,94 +417,63 @@ export const LocationSetupModal: React.FC<LocationSetupModalProps> = ({
                   autoFocus
                   value={searchQuery}
                   onChange={handleSearchChange}
-                  placeholder="Search city, area or neighborhood (e.g. Hyderabad)..."
-                  className="w-full pl-10 pr-10 py-2.5 rounded-xl border border-[#DCE6F2] bg-[#F7FAFC] text-xs font-normal focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white"
+                  placeholder="Type village, locality, town, or city name..."
+                  className="w-full pl-10 pr-10 py-3 rounded-xl border border-[#DCE6F2] bg-[#F7FAFC] text-xs sm:text-sm font-normal focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white"
                 />
                 {isSearching && (
                   <Loader2 className="w-4 h-4 text-blue-600 animate-spin absolute right-3.5 top-1/2 -translate-y-1/2" />
                 )}
               </div>
 
-              {/* Suggestions List */}
+              {/* Search Results */}
               {searchResults.length > 0 ? (
                 <div className="border border-[#DCE6F2] rounded-2xl overflow-hidden divide-y divide-[#DCE6F2] shadow-2xs bg-white">
                   {searchResults.map((item) => (
                     <button
                       key={item.id}
                       onClick={() => handleSelectSearchResult(item)}
-                      className="w-full text-left px-3.5 py-2.5 hover:bg-[#EFF6FF] flex items-start gap-2.5 transition-colors cursor-pointer group"
+                      className="w-full text-left px-4 py-3 hover:bg-[#EFF6FF] flex items-start gap-3 transition-colors cursor-pointer group"
                     >
-                      <div className="p-1.5 rounded-lg bg-blue-50 text-blue-600 shrink-0 mt-0.5">
-                        <MapPin className="w-3.5 h-3.5" />
+                      <div className="p-1.5 rounded-lg bg-blue-50 text-blue-600 shrink-0 mt-0.5 group-hover:bg-blue-600 group-hover:text-white transition-colors">
+                        <MapPin className="w-4 h-4" />
                       </div>
                       <div className="flex-1 min-w-0">
-                        <div className="font-semibold text-xs text-[#172033] group-hover:text-blue-700">
+                        <div className="font-semibold text-xs sm:text-sm text-[#172033] group-hover:text-blue-700">
                           {item.name}
                         </div>
-                        <div className="text-[11px] text-[#64748B] font-normal truncate">
+                        <div className="text-[11px] text-[#64748B] truncate mt-0.5">
                           {item.display_name}
                         </div>
+                        <div className="text-[10px] font-mono text-slate-400 mt-0.5">
+                          Lat: {item.latitude.toFixed(4)}°, Lon: {item.longitude.toFixed(4)}°
+                        </div>
                       </div>
-                      <ChevronRight className="w-3.5 h-3.5 text-slate-400 self-center" />
                     </button>
                   ))}
                 </div>
               ) : searchQuery.trim().length >= 2 && !isSearching ? (
-                <div className="text-center py-6 text-slate-400 text-xs font-normal">
-                  No places found matching "{searchQuery}". Try a broader city name.
+                <div className="text-center py-8 text-xs text-[#64748B]">
+                  No places found for &ldquo;{searchQuery}&rdquo;. Try typing the mandal, district, or town name, or use the Interactive Map.
                 </div>
               ) : (
-                <div className="space-y-2.5">
-                  <div className="text-[11px] font-medium text-[#64748B] uppercase tracking-wider">
-                    Popular Locations
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    {[
-                      { name: 'Hyderabad', state: 'Telangana', lat: 17.385, lng: 78.4867 },
-                      { name: 'New Delhi', state: 'Delhi', lat: 28.6139, lng: 77.209 },
-                      { name: 'Mumbai', state: 'Maharashtra', lat: 19.076, lng: 72.8777 },
-                      { name: 'Bengaluru', state: 'Karnataka', lat: 12.9716, lng: 77.5946 },
-                      { name: 'Chennai', state: 'Tamil Nadu', lat: 13.0827, lng: 80.2707 },
-                      { name: 'Kolkata', state: 'West Bengal', lat: 22.5726, lng: 88.3639 },
-                      { name: 'Ahmedabad', state: 'Gujarat', lat: 23.0225, lng: 72.5714 },
-                      { name: 'Pune', state: 'Maharashtra', lat: 18.5204, lng: 73.8567 },
-                    ].map((place) => (
-                      <button
-                        key={place.name}
-                        onClick={() =>
-                          onLocationSelected({
-                            latitude: place.lat,
-                            longitude: place.lng,
-                            locationName: `${place.name}, ${place.state}`,
-                            city: place.name,
-                            state: place.state,
-                            country: 'India',
-                            source: 'search',
-                            timestamp: new Date().toISOString(),
-                          })
-                        }
-                        className="p-2.5 rounded-xl border border-[#DCE6F2] hover:border-blue-300 hover:bg-[#EFF6FF] text-left transition-all cursor-pointer flex items-center justify-between"
-                      >
-                        <div>
-                          <div className="font-semibold text-xs text-[#172033]">{place.name}</div>
-                          <div className="text-[10px] text-[#64748B] font-normal">{place.state}</div>
-                        </div>
-                        <MapPin className="w-3.5 h-3.5 text-blue-600" />
-                      </button>
-                    ))}
-                  </div>
+                <div className="text-center py-6 text-xs text-[#64748B] space-y-2">
+                  <p>Type any location name across India or the world to fetch real-time atmospheric data.</p>
+                  <p className="text-[11px] text-slate-400">Selected coordinates will drive all heat stress computations.</p>
                 </div>
               )}
             </div>
           )}
 
-          {/* OPTION 3: Interactive Leaflet Map */}
+          {/* TAB 3: Interactive Leaflet Map */}
           {activeTab === 'map' && (
-            <div className="h-full">
+            <div className="space-y-3">
+              <p className="text-xs text-[#64748B]">
+                Tap anywhere on the map to pin your exact location. The coordinates will be reverse-geocoded to recognize the locality.
+              </p>
               <InteractiveLocationMap
-                initialLatitude={currentLocation?.latitude || 17.385}
-                initialLongitude={currentLocation?.longitude || 78.4867}
-                onLocationSelect={(loc) => onLocationSelected(loc)}
+                initialLatitude={currentLocation?.latitude || 20.5937}
+                initialLongitude={currentLocation?.longitude || 78.9629}
+                onLocationSelect={handleSelectFromMap}
                 onCancel={onClose}
               />
             </div>

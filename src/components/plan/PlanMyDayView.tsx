@@ -232,17 +232,17 @@ export function PlanMyDayView({
   const currentActiveSegment = segments.find((s) => s.id === selectedSegment) || segments[0];
 
   return (
-    <div className="space-y-6">
+    <div className="w-full max-w-6xl mx-auto space-y-6 pb-20 sm:pb-12">
       {/* View Header */}
       <div>
-        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-50 text-blue-700 text-xs font-medium mb-2 border border-blue-100">
+        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-50 text-blue-700 text-xs font-semibold mb-2 border border-blue-100 uppercase tracking-wider">
           <Calendar className="w-3.5 h-3.5" />
           <span>Hourly Activity Planning</span>
         </div>
-        <h1 className="text-2xl sm:text-3xl font-semibold text-slate-900 tracking-tight">
+        <h1 className="text-2xl sm:text-3xl font-semibold text-[#172033] tracking-tight">
           Plan My Day
         </h1>
-        <p className="text-sm sm:text-base font-normal text-slate-500 mt-1">
+        <p className="text-sm font-normal text-[#64748B] mt-1">
           When is it safe to go outside in {location.locationName}? Tailor your errands, workouts, and travel around real heat windows.
         </p>
       </div>

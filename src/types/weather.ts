@@ -8,9 +8,14 @@ export interface UserLocation {
   latitude: number;
   longitude: number;
   locationName: string;
+  locality?: string;
+  district?: string;
+  mandal?: string;
+  subdistrict?: string;
   city?: string;
   state?: string;
   country?: string;
+  accuracy?: number; // In meters from GPS
   source: 'gps' | 'search' | 'map' | 'saved';
   timestamp: string; // ISO string
 }
@@ -20,7 +25,8 @@ export interface SavedLocationItem {
   latitude: number;
   longitude: number;
   locationName: string;
-  city?: string;
+  locality?: string;
+  district?: string;
   state?: string;
   country?: string;
   addedAt: string;
@@ -50,6 +56,20 @@ export interface GeocodingResult {
   display_name?: string;
 }
 
+export interface AirQualityData {
+  europeanAqi?: number;
+  usAqi?: number;
+  pm25?: number; // µg/m³
+  pm10?: number; // µg/m³
+  ozone?: number; // µg/m³
+  nitrogenDioxide?: number; // µg/m³
+  sulphurDioxide?: number; // µg/m³
+  carbonMonoxide?: number; // µg/m³
+  uvIndex?: number;
+  category: 'Good' | 'Fair' | 'Moderate' | 'Poor' | 'Very Poor' | 'Extremely Poor';
+  source: string;
+}
+
 export interface CurrentWeatherData {
   temperature: number; // °C
   apparentTemperature: number; // Feels like °C
@@ -61,6 +81,12 @@ export interface CurrentWeatherData {
   isDay: boolean;
   time: string; // ISO / UTC string from API
   updatedAt: Date;
+  uvIndex?: number;
+  directRadiation?: number; // W/m²
+  surfacePressure?: number; // hPa
+  sunrise?: string;
+  sunset?: string;
+  airQuality?: AirQualityData | null;
 }
 
 export interface HourlyForecastItem {
@@ -73,6 +99,9 @@ export interface HourlyForecastItem {
   weatherCode: number;
   weatherDescription: string;
   isDay: boolean;
+  uvIndex?: number;
+  windSpeed?: number;
+  directRadiation?: number;
 }
 
 export interface DailyForecastItem {
@@ -85,6 +114,9 @@ export interface DailyForecastItem {
   precipitationProbabilityMax: number;
   weatherCode: number;
   weatherDescription: string;
+  sunrise?: string;
+  sunset?: string;
+  uvIndexMax?: number;
 }
 
 export interface CompleteWeatherData {

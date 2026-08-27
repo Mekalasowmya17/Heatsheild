@@ -27,8 +27,8 @@ interface InteractiveLocationMapProps {
 }
 
 export const InteractiveLocationMap: React.FC<InteractiveLocationMapProps> = ({
-  initialLatitude = 17.385,
-  initialLongitude = 78.4867, // Default Hyderabad coordinates
+  initialLatitude = 20.5937,
+  initialLongitude = 78.9629,
   onLocationSelect,
   onCancel,
 }) => {
@@ -46,7 +46,7 @@ export const InteractiveLocationMap: React.FC<InteractiveLocationMapProps> = ({
     state?: string;
     country?: string;
   }>({
-    locationName: 'Locating place...',
+    locationName: 'Tap on the map to drop pin',
     city: 'Selected Area',
     country: 'India',
   });
@@ -57,18 +57,6 @@ export const InteractiveLocationMap: React.FC<InteractiveLocationMapProps> = ({
   const [searchResults, setSearchResults] = useState<GeocodingResult[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [showDropdown, setShowDropdown] = useState(false);
-
-  // Quick popular city shortcuts
-  const popularPlaces = [
-    { name: 'Hyderabad', lat: 17.385, lng: 78.4867, state: 'Telangana' },
-    { name: 'Secunderabad', lat: 17.4399, lng: 78.4983, state: 'Telangana' },
-    { name: 'Gachibowli', lat: 17.4401, lng: 78.3489, state: 'Telangana' },
-    { name: 'Banjara Hills', lat: 17.4156, lng: 78.4357, state: 'Telangana' },
-    { name: 'Ahmedabad', lat: 23.0225, lng: 72.5714, state: 'Gujarat' },
-    { name: 'Delhi', lat: 28.6139, lng: 77.209, state: 'Delhi' },
-    { name: 'Mumbai', lat: 19.076, lng: 72.8777, state: 'Maharashtra' },
-    { name: 'Bengaluru', lat: 12.9716, lng: 77.5946, state: 'Karnataka' },
-  ];
 
   // Helper to create custom pin HTML
   const createCustomPinIcon = () => {
@@ -228,26 +216,6 @@ export const InteractiveLocationMap: React.FC<InteractiveLocationMapProps> = ({
     });
   };
 
-  const selectPredefinedPlace = (place: { name: string; lat: number; lng: number; state: string }) => {
-    setShowDropdown(false);
-    setSearchQuery('');
-    setCurrentCoords({ lat: place.lat, lng: place.lng });
-
-    if (mapInstanceRef.current) {
-      mapInstanceRef.current.setView([place.lat, place.lng], 13);
-    }
-    if (markerRef.current) {
-      markerRef.current.setLatLng([place.lat, place.lng]);
-    }
-
-    setSelectedPlaceInfo({
-      locationName: place.name,
-      city: place.name,
-      state: place.state,
-      country: 'India',
-    });
-  };
-
   // GPS Current Location helper inside map
   const handleUseCurrentGPS = () => {
     if (!navigator.geolocation) {
@@ -278,7 +246,7 @@ export const InteractiveLocationMap: React.FC<InteractiveLocationMapProps> = ({
         setIsGeocoding(false);
         alert('Could not access current location. Please tap on the map or search for your city.');
       },
-      { enableHighAccuracy: true, timeout: 10000 }
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
     );
   };
 
@@ -336,21 +304,6 @@ export const InteractiveLocationMap: React.FC<InteractiveLocationMapProps> = ({
             ))}
           </div>
         )}
-      </div>
-
-      {/* Quick City Pills */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none text-xs">
-        <span className="text-[11px] text-slate-400 font-medium whitespace-nowrap">Popular:</span>
-        {popularPlaces.slice(0, 5).map((place) => (
-          <button
-            key={place.name}
-            type="button"
-            onClick={() => selectPredefinedPlace(place)}
-            className="px-2.5 py-1 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium whitespace-nowrap text-[11px] border border-slate-200 transition-colors cursor-pointer"
-          >
-            {place.name}
-          </button>
-        ))}
       </div>
 
       {/* Map Display Card */}

@@ -24,6 +24,7 @@ import {
   VulnerableGroupAdvice,
 } from '../types/heatHealth';
 import { CurrentWeatherData, DailyForecastItem, HourlyForecastItem } from '../types/weather';
+import { predictHeatStress } from '../services/mlPredictionService';
 
 /**
  * 1. NOAA Rothfusz Heat Index (°C)
@@ -596,25 +597,79 @@ export function analyzeHumanHeatImpact(
   const wind = current.windSpeed;
   const apparent = current.apparentTemperature;
 
-  // Approximate solar radiation based on time of day & weather condition
-  // Noon on clear day ~ 800-900 W/m², overcast ~ 150-300 W/m², night = 0
-  let solarRadiation = 0;
-  if (current.isDay) {
+  // Approximate or retrieve real solar radiation
+  let solarRadiation = current.directRadiation ?? 0;
+  if (solarRadiation === 0 && current.isDay) {
     if (current.weatherCode === 0) solarRadiation = 780;
     else if (current.weatherCode <= 2) solarRadiation = 560;
     else if (current.weatherCode <= 3) solarRadiation = 280;
     else solarRadiation = 150;
   }
 
-  // Calculate Scientific Indices
+  // 1. Run Machine Learning Model Inference on real station conditions
+  const mlResult = predictHeatStress({
+    temperature: temp,
+    apparentTemperature: apparent,
+    relativeHumidity: rh,
+    windSpeed: wind,
+    precipitation: current.precipitation,
+    solarRadiation,
+    weatherCode: current.weatherCode,
+  });
+
+  // Calculate standard biometeorological indices for validation & cross-check
   const heatIndex = computeHeatIndex(temp, rh);
-  const wbgt = computeWBGT(temp, rh, wind, solarRadiation);
-  const utci = computeUTCI(temp, rh, wind, solarRadiation);
+  const wbgt = mlResult.predictedWbgt || computeWBGT(temp, rh, wind, solarRadiation);
+  const utci = mlResult.predictedUtci || computeUTCI(temp, rh, wind, solarRadiation);
 
-  // Determine Primary Heat Risk Level
-  const riskMeta = getHeatRiskLevel(temp, apparent, utci, wbgt);
+  // Determine Primary Heat Risk Level & Score from validated ML engine
+  const riskMeta = {
+    level: mlResult.riskLevel,
+    score: mlResult.heatStressScore,
+    badgeColor:
+      mlResult.riskLevel === 'Extreme'
+        ? 'text-purple-800'
+        : mlResult.riskLevel === 'Very High'
+        ? 'text-rose-800'
+        : mlResult.riskLevel === 'High'
+        ? 'text-orange-800'
+        : mlResult.riskLevel === 'Moderate'
+        ? 'text-amber-800'
+        : 'text-emerald-800',
+    badgeBg:
+      mlResult.riskLevel === 'Extreme'
+        ? 'bg-purple-100'
+        : mlResult.riskLevel === 'Very High'
+        ? 'bg-rose-100'
+        : mlResult.riskLevel === 'High'
+        ? 'bg-orange-100'
+        : mlResult.riskLevel === 'Moderate'
+        ? 'bg-amber-100'
+        : 'bg-emerald-100',
+    borderColor:
+      mlResult.riskLevel === 'Extreme'
+        ? 'border-purple-300'
+        : mlResult.riskLevel === 'Very High'
+        ? 'border-rose-300'
+        : mlResult.riskLevel === 'High'
+        ? 'border-orange-300'
+        : mlResult.riskLevel === 'Moderate'
+        ? 'border-amber-300'
+        : 'border-emerald-300',
+    dotColor:
+      mlResult.riskLevel === 'Extreme'
+        ? '🟣'
+        : mlResult.riskLevel === 'Very High'
+        ? '🔴'
+        : mlResult.riskLevel === 'High'
+        ? '🟠'
+        : mlResult.riskLevel === 'Moderate'
+        ? '🟡'
+        : '🟢',
+    headline: mlResult.headline,
+  };
 
-  // Compute Peak Hazard Period & Duration
+  // Compute Peak Hazard Period & Duration from real hourly predictions
   const { worstPeriod, durationHours } = calculateWorstPeriod(hourly);
 
   // Compute Nighttime Recovery
@@ -623,72 +678,90 @@ export function analyzeHumanHeatImpact(
   // Compute Cumulative Multi-Day Burden
   const cumulativeHeat = computeCumulativeHeat(daily);
 
-  // Build Human-Friendly Factor Explanations
-  const tempRating: 'High' | 'Moderate' | 'Low' =
-    temp >= 38 ? 'High' : temp >= 32 ? 'Moderate' : 'Low';
-  const humidityRating: 'High' | 'Moderate' | 'Low' =
-    rh >= 65 ? 'High' : rh >= 40 ? 'Moderate' : 'Low';
-  const sunRating: 'Intense' | 'Moderate' | 'Low' =
-    solarRadiation >= 600 ? 'Intense' : solarRadiation >= 250 ? 'Moderate' : 'Low';
-  const windRating: 'Low' | 'Moderate' | 'High' =
-    wind < 8 ? 'Low' : wind <= 20 ? 'Moderate' : 'High';
-  const durationRating: 'Long' | 'Moderate' | 'Short' =
-    durationHours >= 5 ? 'Long' : durationHours >= 3 ? 'Moderate' : 'Short';
+  // Build Human-Friendly Factor Explanations (Low / Moderate / High / Very High / Extreme)
+  let tempRating: 'Low' | 'Moderate' | 'High' | 'Very High' | 'Extreme' = 'Low';
+  if (temp >= 43) tempRating = 'Extreme';
+  else if (temp >= 39) tempRating = 'Very High';
+  else if (temp >= 34) tempRating = 'High';
+  else if (temp >= 29) tempRating = 'Moderate';
+
+  let humidityRating: 'Low' | 'Moderate' | 'High' | 'Very High' | 'Extreme' = 'Low';
+  if (rh >= 75) humidityRating = 'Very High';
+  else if (rh >= 60) humidityRating = 'High';
+  else if (rh >= 40) humidityRating = 'Moderate';
+
+  let sunRating: 'Low' | 'Moderate' | 'High' | 'Very High' | 'Extreme' = 'Low';
+  if (current.isDay) {
+    if (solarRadiation >= 700 || current.weatherCode === 0) sunRating = 'Very High';
+    else if (solarRadiation >= 450 || current.weatherCode <= 2) sunRating = 'High';
+    else if (solarRadiation >= 250) sunRating = 'Moderate';
+  }
+
+  let windRating: 'Low' | 'Moderate' | 'High' | 'Very High' | 'Extreme' = 'Moderate';
+  if (wind < 6) windRating = 'Low';
+  else if (wind > 25) windRating = 'High';
+
+  let durationRating: 'Low' | 'Moderate' | 'High' | 'Very High' | 'Extreme' = 'Moderate';
+  if (durationHours >= 6) durationRating = 'Extreme';
+  else if (durationHours >= 4) durationRating = 'High';
+  else if (durationHours <= 2) durationRating = 'Low';
+
+  // Plain-English Explanation
+  let summaryExplanation = mlResult.whyExplanation;
+  if (!summaryExplanation) {
+    if (humidityRating === 'High' || humidityRating === 'Very High') {
+      summaryExplanation = 'High humidity is making it harder for your body to cool itself.';
+    } else if (tempRating === 'High' || tempRating === 'Very High' || tempRating === 'Extreme') {
+      summaryExplanation = 'High temperatures are placing direct thermal stress on your body.';
+    } else {
+      summaryExplanation = 'Current atmospheric conditions allow normal physiological thermoregulation.';
+    }
+  }
 
   const factors = {
     temperature: {
       name: 'Temperature',
       rating: tempRating,
-      valueDisplay: `${temp}°C`,
-      note: tempRating === 'High' ? 'Direct thermal load on the body' : 'Moderate ambient air heat',
+      valueDisplay: `${Math.round(temp)}°C`,
+      note:
+        tempRating === 'High' || tempRating === 'Very High' || tempRating === 'Extreme'
+          ? 'Direct thermal load on the body'
+          : 'Moderate ambient air heat',
     },
     humidity: {
       name: 'Humidity',
       rating: humidityRating,
-      valueDisplay: `${rh}%`,
+      valueDisplay: `${Math.round(rh)}%`,
       note:
-        humidityRating === 'High'
-          ? 'Moisture in the air slows down sweat evaporation'
+        humidityRating === 'High' || humidityRating === 'Very High'
+          ? 'High moisture limits sweat evaporation'
           : 'Allows normal sweat evaporation',
     },
     sunExposure: {
-      name: 'Sun Exposure',
+      name: 'Sunlight',
       rating: sunRating,
-      valueDisplay: current.isDay ? (sunRating === 'Intense' ? 'Strong direct sun' : 'Filtered sun') : 'Night',
-      note: current.isDay
-        ? 'Direct radiant heat increases perceived temperature by 4–7°C'
-        : 'No radiant solar heat load',
+      valueDisplay: current.isDay ? (sunRating === 'Very High' || sunRating === 'High' ? 'Direct Sun' : 'Filtered Sun') : 'Night',
+      note: current.isDay ? 'Radiant solar heat adds direct thermal load' : 'No solar radiant heat',
     },
     wind: {
       name: 'Wind',
       rating: windRating,
-      valueDisplay: `${wind} km/h`,
-      note:
-        windRating === 'Low'
-          ? 'Minimal air movement reduces natural convective cooling'
-          : 'Breeze helps carry heat away from skin',
+      valueDisplay: `${Math.round(wind)} km/h`,
+      note: windRating === 'Low' ? 'Low breeze reduces natural convective cooling' : 'Breeze assists sweat cooling',
     },
     duration: {
-      name: 'Heat Duration',
+      name: 'Duration',
       rating: durationRating,
-      valueDisplay: `${durationHours} hours`,
-      note:
-        durationRating === 'Long'
-          ? 'Extended continuous heat places cumulative strain on the heart'
-          : 'Short peak heat window',
+      valueDisplay: `About ${durationHours} hours`,
+      note: 'Hours of elevated daytime heat stress',
     },
-    summaryExplanation:
-      tempRating === 'High' && humidityRating === 'High'
-        ? 'High air temperature combined with elevated humidity creates heavy physiological stress by preventing sweat from evaporating efficiently.'
-        : tempRating === 'High'
-        ? 'High ambient temperatures place sustained thermal stress on your cardiovascular system.'
-        : 'Current environmental conditions are within standard human thermal comfort levels.',
+    summaryExplanation,
   };
 
-  // Build Safety Actions
+  // Build Safety Actions based on exact conditions
   const actions = buildSafetyActions(riskMeta.level, worstPeriod, nightRecovery.status, rh);
 
-  // Build 24-Hour Timeline
+  // Build 24-Hour Timeline using ML & biometeorology
   const hourlyTimeline: HourlyHeatRiskPoint[] = (hourly || []).slice(0, 24).map((h, idx) => {
     const hSolar = h.isDay ? (h.weatherCode === 0 ? 700 : 400) : 0;
     const hHI = computeHeatIndex(h.temperature, h.relativeHumidity);
@@ -787,19 +860,19 @@ export function analyzeHumanHeatImpact(
   const vulnerableCare = buildVulnerableCareGuidance(riskMeta.level);
 
   // Short Summary Description
-  let shortSummary = 'The current conditions are comfortable with minimal thermal strain on the body.';
-  if (riskMeta.level === 'Extreme') {
-    shortSummary =
-      'The current combination of extreme temperature, direct sunlight, and humidity places critical, hazardous stress on human thermoregulation.';
-  } else if (riskMeta.level === 'Very High') {
-    shortSummary =
-      'The current combination of intense heat, sunlight and humidity places severe stress on your body, making prolonged outdoor exposure dangerous.';
-  } else if (riskMeta.level === 'High') {
-    shortSummary =
-      'The current combination of heat, humidity, sunlight and wind may place significant stress on your body.';
-  } else if (riskMeta.level === 'Moderate') {
-    shortSummary =
-      'Warm daytime conditions are noticeable. Physical exertion in direct sunlight will increase body heat rapidly.';
+  let shortSummary = mlResult.physiologicalSummary;
+  if (!shortSummary) {
+    if (riskMeta.level === 'Extreme') {
+      shortSummary = 'Extreme thermal stress is placing critical strain on your body. Avoid outdoor exertion.';
+    } else if (riskMeta.level === 'Very High') {
+      shortSummary = 'Heat, humidity and prolonged exposure are currently placing significant stress on the body.';
+    } else if (riskMeta.level === 'High') {
+      shortSummary = 'Elevated heat and humidity are placing noticeable strain on your body. Take regular shade breaks.';
+    } else if (riskMeta.level === 'Moderate') {
+      shortSummary = 'Moderate heat stress during daytime hours. Stay hydrated and rest when needed.';
+    } else {
+      shortSummary = 'Thermal conditions are currently comfortable with minimal heat stress on the body.';
+    }
   }
 
   // Scientific Details Object
@@ -823,7 +896,7 @@ export function analyzeHumanHeatImpact(
         ? 'Moderate Heat Stress'
         : 'No Thermal Stress',
     vaporPressureKPa: Math.round(((0.61078 * Math.exp((17.27 * temp) / (temp + 237.3)) * rh) / 100) * 100) / 100,
-    source: 'Open-Meteo Meteorological Model',
+    source: `HeatShield ML (${mlResult.modelVersion}) & Open-Meteo`,
     timestamp: sourceTimestamp || new Date().toISOString(),
   };
 

@@ -4,6 +4,7 @@
  */
 
 import {
+  AirQualityData,
   CompleteWeatherData,
   CurrentWeatherData,
   DailyForecastItem,
@@ -74,6 +75,45 @@ export function getWeatherDescription(code: number): string {
   }
 }
 
+export async function fetchRealAirQuality(
+  latitude: number,
+  longitude: number
+): Promise<AirQualityData | null> {
+  try {
+    const url = `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${latitude}&longitude=${longitude}&current=european_aqi,us_aqi,pm10,pm2_5,carbon_monoxide,nitrogen_dioxide,sulphur_dioxide,ozone,uv_index`;
+    const res = await fetch(url);
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (!data.current) return null;
+
+    const eAqi = data.current.european_aqi;
+    let category: AirQualityData['category'] = 'Good';
+    if (eAqi > 100) category = 'Extremely Poor';
+    else if (eAqi > 75) category = 'Very Poor';
+    else if (eAqi > 50) category = 'Poor';
+    else if (eAqi > 25) category = 'Moderate';
+    else if (eAqi > 10) category = 'Fair';
+    else category = 'Good';
+
+    return {
+      europeanAqi: data.current.european_aqi ?? undefined,
+      usAqi: data.current.us_aqi ?? undefined,
+      pm25: data.current.pm2_5 != null ? Math.round(data.current.pm2_5 * 10) / 10 : undefined,
+      pm10: data.current.pm10 != null ? Math.round(data.current.pm10 * 10) / 10 : undefined,
+      ozone: data.current.ozone != null ? Math.round(data.current.ozone * 10) / 10 : undefined,
+      nitrogenDioxide: data.current.nitrogen_dioxide != null ? Math.round(data.current.nitrogen_dioxide * 10) / 10 : undefined,
+      sulphurDioxide: data.current.sulphur_dioxide != null ? Math.round(data.current.sulphur_dioxide * 10) / 10 : undefined,
+      carbonMonoxide: data.current.carbon_monoxide != null ? Math.round(data.current.carbon_monoxide * 10) / 10 : undefined,
+      uvIndex: data.current.uv_index != null ? Math.round(data.current.uv_index * 10) / 10 : undefined,
+      category,
+      source: 'Open-Meteo Air Quality & CAMS',
+    };
+  } catch (e) {
+    console.warn('Real air quality stream currently unavailable for location:', e);
+    return null;
+  }
+}
+
 /**
  * Fetches real weather data from Open-Meteo API for given coordinates
  */
@@ -82,9 +122,16 @@ export async function fetchRealWeather(
   longitude: number,
   location: UserLocation
 ): Promise<CompleteWeatherData> {
-  const url = `https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m,is_day&hourly=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation_probability,weather_code,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min,apparent_temperature_max,apparent_temperature_min,precipitation_probability_max&timezone=auto&forecast_days=6`;
+  console.log(`[HeatShield Weather] Request coordinates: lat=${latitude.toFixed(5)}, lon=${longitude.toFixed(5)}`);
 
-  const response = await fetch(url);
+  const url = `https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m,is_day,surface_pressure,direct_normal_irradiance,uv_index&hourly=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation_probability,weather_code,is_day,uv_index,wind_speed_10m,direct_normal_irradiance&daily=weather_code,temperature_2m_max,temperature_2m_min,apparent_temperature_max,apparent_temperature_min,precipitation_probability_max,uv_index_max,sunrise,sunset&timezone=auto&forecast_days=6`;
+
+  // Fetch meteorological forecast and real air quality in parallel
+  const [response, airQuality] = await Promise.all([
+    fetch(url),
+    fetchRealAirQuality(latitude, longitude),
+  ]);
+
   if (!response.ok) {
     throw new Error(`Weather service returned HTTP ${response.status}`);
   }
@@ -94,6 +141,8 @@ export async function fetchRealWeather(
   if (!data.current) {
     throw new Error('Weather data format invalid');
   }
+
+  console.log('[HeatShield Weather] Response timestamp:', data.current.time || new Date().toISOString());
 
   const current: CurrentWeatherData = {
     temperature: Math.round(data.current.temperature_2m * 10) / 10,
@@ -106,6 +155,12 @@ export async function fetchRealWeather(
     isDay: data.current.is_day === 1,
     time: data.current.time,
     updatedAt: new Date(),
+    uvIndex: data.current.uv_index != null ? Math.round(data.current.uv_index * 10) / 10 : undefined,
+    directRadiation: data.current.direct_normal_irradiance != null ? Math.round(data.current.direct_normal_irradiance) : undefined,
+    surfacePressure: data.current.surface_pressure != null ? Math.round(data.current.surface_pressure) : undefined,
+    sunrise: data.daily?.sunrise?.[0] ? data.daily.sunrise[0] : undefined,
+    sunset: data.daily?.sunset?.[0] ? data.daily.sunset[0] : undefined,
+    airQuality,
   };
 
   // Extract next 24 hours of hourly data starting from current time
@@ -134,6 +189,9 @@ export async function fetchRealWeather(
       weatherCode: code,
       weatherDescription: getWeatherDescription(code),
       isDay: data.hourly.is_day?.[dataIndex] === 1,
+      uvIndex: data.hourly.uv_index?.[dataIndex] != null ? Math.round(data.hourly.uv_index[dataIndex] * 10) / 10 : undefined,
+      windSpeed: data.hourly.wind_speed_10m?.[dataIndex] != null ? Math.round(data.hourly.wind_speed_10m[dataIndex] * 10) / 10 : undefined,
+      directRadiation: data.hourly.direct_normal_irradiance?.[dataIndex] != null ? Math.round(data.hourly.direct_normal_irradiance[dataIndex]) : undefined,
     };
   });
 
@@ -157,6 +215,9 @@ export async function fetchRealWeather(
       precipitationProbabilityMax: data.daily.precipitation_probability_max?.[dIdx] ?? 0,
       weatherCode: code,
       weatherDescription: getWeatherDescription(code),
+      sunrise: data.daily?.sunrise?.[dIdx],
+      sunset: data.daily?.sunset?.[dIdx],
+      uvIndexMax: data.daily?.uv_index_max?.[dIdx] != null ? Math.round(data.daily.uv_index_max[dIdx] * 10) / 10 : undefined,
     };
   });
 
@@ -167,7 +228,7 @@ export async function fetchRealWeather(
     current,
     hourly,
     daily,
-    rawSource: 'Open-Meteo',
+    rawSource: 'Open-Meteo & Copernicus CAMS',
     sourceTimestamp: data.current.time,
     analysis,
   };
@@ -217,16 +278,21 @@ export async function searchLocations(query: string): Promise<GeocodingResult[]>
 }
 
 /**
- * Reverse geocodes latitude and longitude to get recognized location name
+ * Reverse geocodes latitude and longitude to get recognized location name & locality details
  */
 export async function reverseGeocode(latitude: number, longitude: number): Promise<{
   locationName: string;
+  locality?: string;
+  district?: string;
+  mandal?: string;
+  subdistrict?: string;
   city: string;
   state?: string;
   country?: string;
 }> {
+  // 1. Try OpenStreetMap Nominatim for fine-grained locality & subdistrict
   try {
-    const url = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}&zoom=14&addressdetails=1`;
+    const url = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}&zoom=18&addressdetails=1`;
     const res = await fetch(url, {
       headers: {
         'Accept-Language': 'en',
@@ -237,44 +303,131 @@ export async function reverseGeocode(latitude: number, longitude: number): Promi
       const data = await res.json();
       if (data && data.address) {
         const addr = data.address;
+
+        // Granular locality from specific to general
         const locality =
+          data.name ||
+          addr.village ||
+          addr.hamlet ||
           addr.suburb ||
           addr.neighbourhood ||
           addr.residential ||
-          addr.city_district ||
-          addr.village ||
-          addr.town ||
-          addr.city ||
-          addr.county ||
+          addr.quarter ||
+          addr.locality ||
+          addr.amenity ||
+          addr.building ||
+          addr.road ||
+          addr.isolated_dwelling ||
           '';
 
-        const city = addr.city || addr.town || addr.county || addr.state_district || 'Selected Location';
+        // Extract subdistrict / mandal / tehsil / taluk / county
+        const mandal =
+          addr.mandal ||
+          addr.subdistrict ||
+          addr.tehsil ||
+          addr.taluk ||
+          addr.county ||
+          addr.city_district ||
+          '';
+
+        // Extract city / town / municipality
+        const cityOrTown =
+          addr.city ||
+          addr.town ||
+          addr.municipality ||
+          '';
+
+        // Extract district
+        const district =
+          addr.district ||
+          addr.state_district ||
+          cityOrTown ||
+          '';
+
         const state = addr.state || '';
         const country = addr.country || 'India';
 
-        let name = locality;
-        if (locality && city && locality !== city) {
-          name = `${locality}, ${city}`;
-        } else if (!name) {
-          name = city;
+        // Build clean, accurate locality name
+        let primaryName = '';
+        if (locality && mandal && locality.toLowerCase() !== mandal.toLowerCase()) {
+          primaryName = `${locality}, ${mandal}`;
+        } else if (locality && district && locality.toLowerCase() !== district.toLowerCase()) {
+          primaryName = `${locality}, ${district}`;
+        } else if (locality) {
+          primaryName = locality;
+        } else if (mandal && district && mandal.toLowerCase() !== district.toLowerCase()) {
+          primaryName = `${mandal}, ${district}`;
+        } else if (mandal) {
+          primaryName = mandal;
+        } else if (cityOrTown) {
+          primaryName = cityOrTown;
+        } else if (district) {
+          primaryName = district;
+        } else {
+          // If no recognized place names, use exact coordinates
+          primaryName = `${latitude.toFixed(4)}°N, ${longitude.toFixed(4)}°E`;
         }
 
-        return {
-          locationName: name,
+        const city = cityOrTown || district || mandal || locality || 'Selected Location';
+
+        const result = {
+          locationName: primaryName,
+          locality: locality || primaryName,
+          district,
+          mandal,
+          subdistrict: mandal,
           city,
           state,
           country,
         };
+
+        console.log('[HeatShield Location] Reverse geocoded location:', result.locationName, `(District: ${result.district || ''}, State: ${result.state || ''})`);
+        return result;
       }
     }
   } catch (err) {
-    console.warn('Primary reverse geocoding failed, trying fallback', err);
+    console.warn('Nominatim reverse geocoding failed, trying secondary geocoder...', err);
   }
 
-  // Fallback to coordinates label
-  return {
-    locationName: `${latitude.toFixed(3)}°N, ${longitude.toFixed(3)}°E`,
-    city: 'Selected Area',
+  // 2. Secondary Fallback: BigDataCloud Client Reverse Geocode API
+  try {
+    const bdcUrl = `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${latitude}&longitude=${longitude}&localityLanguage=en`;
+    const bdcRes = await fetch(bdcUrl);
+    if (bdcRes.ok) {
+      const bdcData = await bdcRes.json();
+      const locality = bdcData.locality || bdcData.localityInfo?.informative?.[0]?.name || bdcData.city || '';
+      const district = bdcData.localityInfo?.administrative?.[2]?.name || bdcData.city || '';
+      const state = bdcData.principalSubdivision || '';
+      const country = bdcData.countryName || 'India';
+
+      let primaryName = locality || district || `${latitude.toFixed(4)}°N, ${longitude.toFixed(4)}°E`;
+      if (locality && district && locality.toLowerCase() !== district.toLowerCase()) {
+        primaryName = `${locality}, ${district}`;
+      }
+
+      const result = {
+        locationName: primaryName,
+        locality: locality || primaryName,
+        district,
+        city: bdcData.city || locality || district || 'Selected Area',
+        state,
+        country,
+      };
+
+      console.log('[HeatShield Location] Reverse geocoded location (via BDC):', result.locationName);
+      return result;
+    }
+  } catch (bdcErr) {
+    console.warn('Secondary reverse geocoder failed:', bdcErr);
+  }
+
+  // 3. Fallback: Exact GPS coordinates (NEVER a fake city)
+  const fallback = {
+    locationName: `${latitude.toFixed(4)}°N, ${longitude.toFixed(4)}°E`,
+    locality: `${latitude.toFixed(4)}°N, ${longitude.toFixed(4)}°E`,
+    city: 'Exact Coordinates',
     country: 'India',
   };
+  console.log('[HeatShield Location] Reverse geocoded location (exact coords fallback):', fallback.locationName);
+  return fallback;
 }

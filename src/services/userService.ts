@@ -70,11 +70,22 @@ export async function saveUserActiveLocation(
 ): Promise<void> {
   try {
     const userDocRef = doc(db, USERS_COLLECTION, uid);
+    const now = new Date().toISOString();
     await setDoc(
       userDocRef,
       {
-        selectedLocation: location,
-        updatedAt: new Date().toISOString(),
+        selectedLocation: {
+          ...location,
+          timestamp: now,
+        },
+        latitude: location.latitude,
+        longitude: location.longitude,
+        locality: location.locality || location.city || location.locationName,
+        district: location.district || location.city || '',
+        state: location.state || '',
+        country: location.country || 'India',
+        source: location.source,
+        updatedAt: now,
       },
       { merge: true }
     );

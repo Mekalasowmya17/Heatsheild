@@ -15,7 +15,7 @@ export type CumulativeHeatTrend =
 
 export interface HeatFactorItem {
   name: string;
-  rating: 'Low' | 'Moderate' | 'High' | 'Intense' | 'Short' | 'Long';
+  rating: 'Low' | 'Moderate' | 'High' | 'Very High' | 'Extreme' | 'Intense' | 'Short' | 'Long';
   valueDisplay: string;
   note: string;
 }
