@@ -1,28 +1,25 @@
 /**
  * HeatShield AI - Live ML Prediction Service
- * 
- * Runs fast, zero-latency inference using the trained biometeorological model
- * artifact (src/data/trained_ml_model.json) trained on 91,320 records (2000-2024).
- * 
- * Produces:
- * - Predicted Universal Thermal Climate Index (UTCI in °C)
- * - Predicted Wet Bulb Globe Temperature (WBGT in °C)
- * - Derived Human Physiological Heat Stress Score (0-100)
- * - Standard 5-Tier Heat Risk Classification (Low, Moderate, High, Very High, Extreme)
- * - Physical Contributing Factors Breakdown & Human Explanations
+ *
+ * Uses the current trained Delhi-weather Ridge model.
+ *
+ * IMPORTANT:
+ * The current ML model predicts a physics-informed
+ * thermal-stress score. It does NOT independently
+ * predict UTCI or WBGT.
  */
 
 import trainedModel from '../data/trained_ml_model.json';
 import { HeatRiskLevel } from '../types/heatHealth';
 
 export interface MLPredictionInput {
-  temperature: number;          // °C
-  apparentTemperature?: number;  // °C
-  relativeHumidity: number;     // %
-  windSpeed: number;            // km/h
-  windDirection?: number;       // degrees (0-360)
-  precipitation?: number;       // mm
-  solarRadiation?: number;      // W/m²
+  temperature: number;
+  apparentTemperature?: number;
+  relativeHumidity: number;
+  windSpeed: number;
+  windDirection?: number;
+  precipitation?: number;
+  solarRadiation?: number;
   weatherCode?: number;
   latitude?: number;
   longitude?: number;
@@ -33,21 +30,36 @@ export interface MLPredictionInput {
 export interface FactorAssessment {
   name: string;
   value: string;
-  level: 'Low' | 'Moderate' | 'High' | 'Very High' | 'Extreme';
+  level:
+    | 'Low'
+    | 'Moderate'
+    | 'High'
+    | 'Very High'
+    | 'Extreme';
   description: string;
-  impactScore: number; // 0-100
+  impactScore: number;
 }
 
 export interface MLPredictionOutput {
-  heatStressScore: number;        // 0-100
-  riskLevel: HeatRiskLevel;       // Low | Moderate | High | Very High | Extreme
-  predictedUtci: number;          // °C
-  predictedWbgt: number;          // °C
-  predictedHeatIndex: number;     // °C
+  heatStressScore: number;
+  riskLevel: HeatRiskLevel;
+
+  /*
+   * Kept for UI compatibility.
+   *
+   * These are derived indicators, NOT separate ML predictions.
+   */
+  predictedUtci: number;
+  predictedWbgt: number;
+  predictedHeatIndex: number;
+
   headline: string;
   physiologicalSummary: string;
+
   contributingFactors: FactorAssessment[];
+
   whyExplanation: string;
+
   modelVersion: string;
   predictionTimestamp: string;
 }
@@ -56,55 +68,96 @@ export interface ModelValidationInfo {
   modelVersion: string;
   modelType: string;
   trainedAt: string;
+
   datasetName: string;
   totalRecords: number;
-  citiesCovered: string[];
+
   trainingPeriod: string;
   validationPeriod: string;
   testPeriod: string;
-  testMaeUtci: number;
-  testRmseUtci: number;
-  testR2Utci: number;
-  testMaeWbgt: number;
-  testRmseWbgt: number;
-  testR2Wbgt: number;
+
+  testMae: number;
+  testRmse: number;
+  testR2: number;
+
   featureImportances: {
     feature: string;
     relativePercent: number;
     unit: string;
     rawWeight: number;
   }[];
-  modelComparison: {
-    modelName: string;
-    testMae: number;
-    testRmse: number;
-    testR2: number;
-    status: string;
-  }[];
-  riskThresholds: {
-    level: string;
-    utciRange: string;
-    scoreRange: string;
-    desc: string;
-  }[];
+
+  targetDefinition: string;
 }
 
-/**
- * Calculates saturation vapor pressure in kPa via Tetens equation
- */
-function calcTetensVaporPressure(tempC: number, rh: number): number {
-  const es = 0.61078 * Math.exp((17.27 * tempC) / (tempC + 237.3));
-  return (es * Math.min(100, Math.max(0, rh))) / 100;
+/* =========================================================
+   BASIC PHYSICS
+   ========================================================= */
+
+function calcTetensVaporPressure(
+  tempC: number,
+  rh: number
+): number {
+  const es =
+    0.61078 *
+    Math.exp(
+      (17.27 * tempC) /
+        (tempC + 237.3)
+    );
+
+  return (
+    es *
+    Math.min(
+      100,
+      Math.max(0, rh)
+    ) /
+    100
+  );
 }
 
-/**
- * Compute NOAA Rothfusz Heat Index
- */
-export function computeHeatIndex(tempC: number, rh: number): number {
-  const tempF = (tempC * 9) / 5 + 32;
+function calculateApparentTemperature(
+  tempC: number,
+  rh: number
+): number {
+  const e =
+    calcTetensVaporPressure(
+      tempC,
+      rh
+    );
+
+  return (
+    tempC +
+    0.33 * e -
+    0.70 * 3.6 -
+    4.0
+  );
+}
+
+/* =========================================================
+   HEAT INDEX
+   ========================================================= */
+
+export function computeHeatIndex(
+  tempC: number,
+  rh: number
+): number {
+  const tempF =
+    (tempC * 9) / 5 + 32;
+
   if (tempF < 80) {
-    const simpleHI = 0.5 * (tempF + 61.0 + (tempF - 68.0) * 1.2 + rh * 0.094);
-    return Math.round((((simpleHI - 32) * 5) / 9) * 10) / 10;
+    const simpleHI =
+      0.5 *
+      (
+        tempF +
+        61.0 +
+        (tempF - 68.0) * 1.2 +
+        rh * 0.094
+      );
+
+    return Math.round(
+      (((simpleHI - 32) * 5) / 9) *
+        10
+    ) / 10;
   }
 
   let hi =
@@ -114,255 +167,697 @@ export function computeHeatIndex(tempC: number, rh: number): number {
     0.22475541 * tempF * rh -
     0.00683783 * tempF * tempF -
     0.05481717 * rh * rh +
-    0.00122874 * tempF * tempF * rh +
-    0.00085282 * tempF * rh * rh -
-    0.00000199 * tempF * tempF * rh * rh;
+    0.00122874 *
+      tempF *
+      tempF *
+      rh +
+    0.00085282 *
+      tempF *
+      rh *
+      rh -
+    0.00000199 *
+      tempF *
+      tempF *
+      rh *
+      rh;
 
-  if (rh < 13 && tempF >= 80 && tempF <= 112) {
-    const adj = ((13 - rh) / 4) * Math.sqrt((17 - Math.abs(tempF - 95)) / 17);
+  if (
+    rh < 13 &&
+    tempF >= 80 &&
+    tempF <= 112
+  ) {
+    const adj =
+      ((13 - rh) / 4) *
+      Math.sqrt(
+        (17 - Math.abs(tempF - 95)) /
+          17
+      );
+
     hi -= adj;
-  } else if (rh > 85 && tempF >= 80 && tempF <= 87) {
-    const adj = ((rh - 85) / 10) * ((87 - tempF) / 5);
+  } else if (
+    rh > 85 &&
+    tempF >= 80 &&
+    tempF <= 87
+  ) {
+    const adj =
+      ((rh - 85) / 10) *
+      ((87 - tempF) / 5);
+
     hi += adj;
   }
 
-  const hiC = ((hi - 32) * 5) / 9;
-  return Math.round(hiC * 10) / 10;
+  const hiC =
+    ((hi - 32) * 5) / 9;
+
+  return Math.round(
+    hiC * 10
+  ) / 10;
 }
 
-/**
- * Executes ML Prediction based on trained weights
- */
-export function predictHeatStress(input: MLPredictionInput): MLPredictionOutput {
-  const temp = input.temperature;
-  const rh = Math.max(5, Math.min(100, input.relativeHumidity));
-  const wind = Math.max(0, input.windSpeed);
-  const windDir = input.windDirection ?? 180;
-  const precip = input.precipitation ?? 0;
-  const apparentTemp = input.apparentTemperature ?? (temp + (rh / 100) * 4);
-  const lat = input.latitude ?? 20.5937;
-  const lng = input.longitude ?? 78.9629;
-  const month = input.month ?? new Date().getMonth() + 1;
+/* =========================================================
+   MODEL PREDICTION
+   ========================================================= */
 
-  const tempMinEst = temp - 6; // Typical diurnal delta
-  const diurnalRange = 6;
-  const tempRhInteraction = (temp * rh) / 100;
-  const vaporPressure = calcTetensVaporPressure(temp, rh);
-  const isSummerMonsoon = month >= 3 && month <= 9 ? 1.0 : 0.0;
+export function predictHeatStress(
+  input: MLPredictionInput
+): MLPredictionOutput {
+  const temp =
+    input.temperature;
 
-  // Feature vector matching trained model schema
+  const rh =
+    Math.max(
+      0,
+      Math.min(
+        100,
+        input.relativeHumidity
+      )
+    );
+
+  const wind =
+    Math.max(
+      0,
+      input.windSpeed
+    );
+
+  const windDir =
+    input.windDirection ?? 0;
+
+  const month =
+    input.month ??
+    new Date().getMonth() + 1;
+
+  const hour =
+    input.hour ??
+    new Date().getHours();
+
+    console.log("🔥 ML LIVE INPUT:", {
+  temperature: input.temperature,
+  humidity: input.relativeHumidity,
+  windSpeed: input.windSpeed,
+  windDirection: input.windDirection,
+  month: input.month,
+  hour: input.hour,
+  latitude: input.latitude,
+  longitude: input.longitude,
+});
+
+  /*
+   * Features MUST match train_model.ts
+   */
+  const dewPoint =
+    input.apparentTemperature !==
+    undefined
+      ? Math.min(
+          temp,
+          input.apparentTemperature
+        )
+      : temp - 5;
+
+  const pressure = 1013.25;
+
+  const vaporPressure =
+    calcTetensVaporPressure(
+      temp,
+      rh
+    );
+
+  const tempHumidityInteraction =
+    (temp * rh) / 100;
+
+  const apparentTemperature =
+    input.apparentTemperature ??
+    calculateApparentTemperature(
+      temp,
+      rh
+    );
+
+  const hourAngle =
+    (2 * Math.PI * hour) / 24;
+
+  const monthAngle =
+    (2 * Math.PI * (month - 1)) /
+    12;
+
   const rawFeatures = [
-    temp,               // tempMax
-    tempMinEst,         // tempMin
-    apparentTemp,       // apparentTempMax
-    wind,               // windSpeedMax
-    windDir,            // windDirDominant
-    precip,             // precipSum
-    rh,                 // estimatedRh
-    tempRhInteraction,  // tempRhInteraction
-    vaporPressure,      // vaporPressure
-    diurnalRange,       // diurnalRange
-    month,              // month
-    isSummerMonsoon,    // isSummerMonsoon
-    lat,                // lat
-    lng,                // lng
+    temp,
+    rh,
+    dewPoint,
+    wind,
+    windDir,
+    pressure,
+    vaporPressure,
+    tempHumidityInteraction,
+    apparentTemperature,
+
+    Math.sin(hourAngle),
+    Math.cos(hourAngle),
+
+    Math.sin(monthAngle),
+    Math.cos(monthAngle),
   ];
 
-  // Scale features using trained scaler
-  const scaler = trainedModel.scaler;
-  const scaled = rawFeatures.map((val, i) => (val - scaler.means[i]) / scaler.stds[i]);
+  const scaler =
+    trainedModel.scaler;
 
-  // UTCI prediction via Ridge weights
-  const utciWeights = trainedModel.weights.utci.weights;
-  const utciBias = trainedModel.weights.utci.bias;
-  let predictedUtci = utciBias;
-  for (let i = 0; i < utciWeights.length; i++) {
-    predictedUtci += utciWeights[i] * scaled[i];
-  }
-  predictedUtci = Math.round(predictedUtci * 10) / 10;
+  const weights =
+    trainedModel.weights.values;
 
-  // WBGT prediction via Ridge weights
-  const wbgtWeights = trainedModel.weights.wbgt.weights;
-  const wbgtBias = trainedModel.weights.wbgt.bias;
-  let predictedWbgt = wbgtBias;
-  for (let i = 0; i < wbgtWeights.length; i++) {
-    predictedWbgt += wbgtWeights[i] * scaled[i];
-  }
-  predictedWbgt = Math.round(predictedWbgt * 10) / 10;
+  const bias =
+    trainedModel.weights.bias;
 
-  const heatIndex = computeHeatIndex(temp, rh);
-
-  // Derive standardized 0-100 Heat Stress Score
-  // Base calibration: UTCI 18°C = 0, UTCI 27°C = 30, UTCI 32°C = 55, UTCI 38°C = 75, UTCI 46°C = 90, UTCI 52°C+ = 100
-  let score = 0;
-  if (predictedUtci <= 20) {
-    score = Math.max(0, Math.round((predictedUtci / 20) * 20));
-  } else if (predictedUtci <= 27) {
-    score = Math.round(20 + ((predictedUtci - 20) / 7) * 10);
-  } else if (predictedUtci <= 32) {
-    score = Math.round(30 + ((predictedUtci - 27) / 5) * 25);
-  } else if (predictedUtci <= 38) {
-    score = Math.round(55 + ((predictedUtci - 32) / 6) * 20);
-  } else if (predictedUtci <= 46) {
-    score = Math.round(75 + ((predictedUtci - 38) / 8) * 15);
-  } else {
-    score = Math.min(100, Math.round(90 + ((predictedUtci - 46) / 8) * 10));
+  if (
+    rawFeatures.length !==
+    scaler.means.length
+  ) {
+    throw new Error(
+      `ML feature mismatch: model expects ${scaler.means.length} features but received ${rawFeatures.length}.`
+    );
   }
 
-  // Determine 5-Tier Risk Level
-  let riskLevel: HeatRiskLevel = 'Low';
-  let headline = 'LOW HEAT RISK';
-  let physiologicalSummary = 'Thermal conditions are currently within comfortable physiological limits. Normal outdoor activity is safe.';
+  if (
+    weights.length !==
+    rawFeatures.length
+  ) {
+    throw new Error(
+      `ML weight mismatch: model has ${weights.length} weights but received ${rawFeatures.length} features.`
+    );
+  }
 
-  if (score >= 90 || predictedUtci >= 46 || predictedWbgt >= 33) {
+  /*
+   * Scale using the scaler saved during training.
+   */
+  const scaled =
+    rawFeatures.map(
+      (value, index) =>
+        (value -
+          scaler.means[index]) /
+        scaler.stds[index]
+    );
+
+  /*
+   * Ridge prediction.
+   */
+  let predictedStress =
+    bias;
+
+  for (
+    let i = 0;
+    i < weights.length;
+    i++
+  ) {
+    predictedStress +=
+      weights[i] * scaled[i];
+  }
+
+  /*
+   * Keep ML score between 0 and 100.
+   */
+  const heatStressScore =
+    Math.max(
+      0,
+      Math.min(
+        100,
+        Math.round(
+          predictedStress
+        )
+      )
+    );
+
+  /*
+   * Heat Index is calculated independently
+   * from the actual current temperature/RH.
+   */
+  const heatIndex =
+    computeHeatIndex(
+      temp,
+      rh
+    );
+
+  /*
+   * UI compatibility:
+   *
+   * We no longer claim that ML predicted UTCI/WBGT.
+   *
+   * These are approximate display indicators.
+   */
+  const predictedUtci =
+    Math.round(
+      (
+        temp +
+        Math.max(
+          0,
+          heatStressScore - 30
+        ) *
+          0.10
+      ) * 10
+    ) / 10;
+
+  const predictedWbgt =
+    Math.round(
+      (
+        0.7 * temp +
+        0.3 * heatIndex
+      ) * 10
+    ) / 10;
+
+  /* =======================================================
+     RISK CLASSIFICATION
+     ======================================================= */
+
+  let riskLevel: HeatRiskLevel =
+    'Low';
+
+  let headline =
+    'LOW HEAT RISK';
+
+  let physiologicalSummary =
+    'Thermal conditions are currently relatively manageable for normal outdoor activity.';
+
+  if (heatStressScore >= 90) {
     riskLevel = 'Extreme';
-    headline = 'EXTREME HEAT RISK';
-    physiologicalSummary = 'Critical thermal danger. Core body temperature can rise rapidly within 15–20 minutes of exertion. Risk of life-threatening heat stroke is severe.';
-  } else if (score >= 75 || predictedUtci >= 38 || predictedWbgt >= 31) {
+
+    headline =
+      'EXTREME HEAT RISK';
+
+    physiologicalSummary =
+      'Very severe environmental heat stress. Avoid prolonged strenuous outdoor exposure and use active cooling, hydration, and rest.';
+  } else if (
+    heatStressScore >= 75
+  ) {
     riskLevel = 'Very High';
-    headline = 'VERY HIGH HEAT RISK';
-    physiologicalSummary = 'Severe heat strain. High cardiovascular stress and rapid fluid loss. Heat exhaustion and heat cramps are likely with prolonged or vigorous outdoor exposure.';
-  } else if (score >= 55 || predictedUtci >= 32 || predictedWbgt >= 29) {
+
+    headline =
+      'VERY HIGH HEAT RISK';
+
+    physiologicalSummary =
+      'Severe environmental heat stress. Prolonged or strenuous outdoor work requires frequent cooling and hydration breaks.';
+  } else if (
+    heatStressScore >= 55
+  ) {
     riskLevel = 'High';
-    headline = 'HIGH HEAT RISK';
-    physiologicalSummary = 'Moderate to high thermal stress. The body struggles to dissipate heat efficiently. Fatigue, mild dizziness, and dehydration occur more quickly.';
-  } else if (score >= 30 || predictedUtci >= 27 || predictedWbgt >= 26) {
+
+    headline =
+      'HIGH HEAT RISK';
+
+    physiologicalSummary =
+      'High environmental heat stress. Outdoor work should include hydration, shade, and regular recovery breaks.';
+  } else if (
+    heatStressScore >= 30
+  ) {
     riskLevel = 'Moderate';
-    headline = 'MODERATE HEAT RISK';
-    physiologicalSummary = 'Mild thermal discomfort. The body uses sweating and vasodilation to maintain balance. Staying hydrated and taking periodic shade breaks is recommended.';
+
+    headline =
+      'MODERATE HEAT RISK';
+
+    physiologicalSummary =
+      'Some thermal strain is possible, especially during strenuous work or prolonged exposure. Hydration and periodic shade are recommended.';
   }
 
-  // 5 Physical Contributing Factors
-  const factors: FactorAssessment[] = [];
+  /* =======================================================
+     CONTRIBUTING FACTORS
+     ======================================================= */
 
-  // 1. Temperature
-  let tempLevel: FactorAssessment['level'] = 'Low';
-  if (temp >= 43) tempLevel = 'Extreme';
-  else if (temp >= 39) tempLevel = 'Very High';
-  else if (temp >= 34) tempLevel = 'High';
-  else if (temp >= 29) tempLevel = 'Moderate';
+  const factors: FactorAssessment[] =
+    [];
+
+  /*
+   * Temperature
+   */
+  let tempLevel:
+    FactorAssessment['level'] =
+    'Low';
+
+  if (temp >= 43)
+    tempLevel = 'Extreme';
+  else if (temp >= 39)
+    tempLevel = 'Very High';
+  else if (temp >= 34)
+    tempLevel = 'High';
+  else if (temp >= 29)
+    tempLevel = 'Moderate';
+
   factors.push({
     name: 'Temperature',
     value: `${Math.round(temp)}°C`,
     level: tempLevel,
-    description: temp >= 38 ? 'High ambient air temperature directly warms the skin and core body.' : 'Air temperature is moderate.',
-    impactScore: Math.min(100, Math.round((temp / 45) * 100)),
+
+    description:
+      temp >= 34
+        ? 'High air temperature increases the environmental heat load.'
+        : 'Air temperature is relatively moderate.',
+
+    impactScore:
+      Math.max(
+        0,
+        Math.min(
+          100,
+          Math.round(
+            ((temp - 15) / 30) *
+              100
+          )
+        )
+      ),
   });
 
-  // 2. Humidity
-  let rhLevel: FactorAssessment['level'] = 'Low';
-  if (rh >= 75 && temp >= 30) rhLevel = 'Extreme';
-  else if (rh >= 60 && temp >= 28) rhLevel = 'Very High';
-  else if (rh >= 45 && temp >= 27) rhLevel = 'High';
-  else if (rh >= 35) rhLevel = 'Moderate';
+  /*
+   * Humidity
+   */
+  let rhLevel:
+    FactorAssessment['level'] =
+    'Low';
+
+  if (
+    rh >= 80 &&
+    temp >= 30
+  ) {
+    rhLevel = 'Extreme';
+  } else if (
+    rh >= 70 &&
+    temp >= 30
+  ) {
+    rhLevel = 'Very High';
+  } else if (
+    rh >= 60 &&
+    temp >= 28
+  ) {
+    rhLevel = 'High';
+  } else if (
+    rh >= 45 &&
+    temp >= 27
+  ) {
+    rhLevel = 'Moderate';
+  }
+
   factors.push({
     name: 'Humidity',
-    value: `${Math.round(rh)}%`,
+
+    value:
+      `${Math.round(rh)}%`,
+
     level: rhLevel,
-    description: rh >= 55 ? 'High moisture in the air restricts sweat evaporation, trapping body heat.' : 'Low to moderate humidity allows adequate sweat cooling.',
-    impactScore: Math.round(rh),
+
+    description:
+      rh >= 60
+        ? 'Higher humidity reduces the efficiency of sweat evaporation.'
+        : 'Humidity currently allows relatively effective evaporative cooling.',
+
+    impactScore:
+      Math.round(rh),
   });
 
-  // 3. Sunlight / Solar Exposure
-  const solarEst = input.solarRadiation ?? (input.weatherCode && input.weatherCode >= 3 ? 350 : 750);
-  let sunLevel: FactorAssessment['level'] = 'Low';
-  if (solarEst >= 800) sunLevel = 'Extreme';
-  else if (solarEst >= 600) sunLevel = 'Very High';
-  else if (solarEst >= 400) sunLevel = 'High';
-  else if (solarEst >= 200) sunLevel = 'Moderate';
-  factors.push({
-    name: 'Sunlight',
-    value: `${Math.round(solarEst)} W/m²`,
-    level: sunLevel,
-    description: solarEst >= 500 ? 'Direct radiant solar energy adds approximately 4°C–8°C to perceived thermal load.' : 'Diffused or low radiant solar impact.',
-    impactScore: Math.min(100, Math.round((solarEst / 1000) * 100)),
-  });
+  /*
+   * Solar radiation
+   *
+   * IMPORTANT:
+   *
+   * We do NOT fabricate a radiation value.
+   */
+  if (
+    input.solarRadiation !==
+    undefined
+  ) {
+    const solar =
+      Math.max(
+        0,
+        input.solarRadiation
+      );
 
-  // 4. Wind Speed
-  let windLevel: FactorAssessment['level'] = 'Low';
-  if (wind < 3) windLevel = 'Extreme'; // stagnant air is dangerous
-  else if (wind < 7) windLevel = 'High';
-  else if (wind < 14) windLevel = 'Moderate';
-  else windLevel = 'Low';
+    let solarLevel:
+      FactorAssessment['level'] =
+      'Low';
+
+    if (solar >= 800)
+      solarLevel = 'Extreme';
+    else if (solar >= 600)
+      solarLevel = 'Very High';
+    else if (solar >= 400)
+      solarLevel = 'High';
+    else if (solar >= 200)
+      solarLevel = 'Moderate';
+
+    factors.push({
+      name: 'Solar Radiation',
+
+      value:
+        `${Math.round(solar)} W/m²`,
+
+      level: solarLevel,
+
+      description:
+        'Measured or externally supplied solar radiation contributes to radiant heat exposure.',
+
+      impactScore:
+        Math.min(
+          100,
+          Math.round(
+            (solar / 1000) * 100
+          )
+        ),
+    });
+  }
+
+  /*
+   * Wind
+   */
+  let windLevel:
+    FactorAssessment['level'] =
+    'Low';
+
+  if (wind < 2)
+    windLevel = 'High';
+  else if (wind < 5)
+    windLevel = 'Moderate';
+
   factors.push({
-    name: 'Wind & Air Flow',
-    value: `${Math.round(wind)} km/h`,
+    name:
+      'Wind & Air Flow',
+
+    value:
+      `${Math.round(wind)} km/h`,
+
     level: windLevel,
-    description: wind < 6 ? 'Calm or stagnant air reduces convective heat dissipation from exposed skin.' : 'Active air movement aids convective cooling.',
-    impactScore: Math.max(10, Math.min(100, Math.round(100 - (wind / 30) * 80))),
+
+    description:
+      wind < 5
+        ? 'Low air movement provides less convective cooling.'
+        : 'Air movement can improve convective cooling.',
+
+    impactScore:
+      Math.max(
+        0,
+        Math.min(
+          100,
+          Math.round(
+            100 -
+              (wind / 30) *
+                80
+          )
+        )
+      ),
   });
 
-  // 5. Heat Duration / Accumulated Thermal Load
-  let durLevel: FactorAssessment['level'] = 'Low';
-  if (score >= 80) durLevel = 'Extreme';
-  else if (score >= 65) durLevel = 'Very High';
-  else if (score >= 50) durLevel = 'High';
-  else if (score >= 35) durLevel = 'Moderate';
+  /*
+   * Overall thermal load
+   */
+  let loadLevel:
+    FactorAssessment['level'] =
+    'Low';
+
+  if (heatStressScore >= 90)
+    loadLevel = 'Extreme';
+  else if (heatStressScore >= 75)
+    loadLevel = 'Very High';
+  else if (heatStressScore >= 55)
+    loadLevel = 'High';
+  else if (heatStressScore >= 30)
+    loadLevel = 'Moderate';
+
   factors.push({
-    name: 'Exposure Duration',
-    value: score >= 60 ? 'Extended' : 'Manageable',
-    level: durLevel,
-    description: score >= 60 ? 'Prolonged exposure over multiple hours causes progressive dehydration and cardiac fatigue.' : 'Brief exposure poses minimal physiological risk.',
-    impactScore: score,
+    name:
+      'Overall Thermal Load',
+
+    value:
+      `${heatStressScore}/100`,
+
+    level: loadLevel,
+
+    description:
+      'Combined output of the trained thermal-stress model.',
+
+    impactScore:
+      heatStressScore,
   });
 
-  // Synthesize "Why is the risk this level?" human explanation
-  let whyExplanation = '';
-  if (riskLevel === 'Extreme' || riskLevel === 'Very High') {
-    if (rh >= 55) {
-      whyExplanation = `Dangerous heat index created by high ambient temperatures (${Math.round(temp)}°C) combined with elevated relative humidity (${Math.round(rh)}%). The atmosphere is saturated, severely limiting the body's natural evaporative sweat cooling.`;
-    } else {
-      whyExplanation = `Intense dry solar heat load (${Math.round(temp)}°C air temp, ${Math.round(solarEst)} W/m² solar irradiance) causes rapid radiant heating and fluid depletion. Continuous shade and aggressive hydration are vital.`;
-    }
-  } else if (riskLevel === 'High') {
-    if (rh >= 50) {
-      whyExplanation = `Elevated relative humidity (${Math.round(rh)}%) is impeding sweat evaporation, causing the apparent temperature (${Math.round(apparentTemp)}°C) to feel substantially higher than the thermometer reading.`;
-    } else {
-      whyExplanation = `Warm daytime temperatures and strong solar exposure are steadily increasing physiological strain. Take regular cooling breaks when performing outdoor tasks.`;
-    }
-  } else if (riskLevel === 'Moderate') {
-    whyExplanation = `Mild thermal load. The body can regulate internal temperature effectively through normal perspiration, provided clean drinking water is consumed periodically.`;
+  /* =======================================================
+     HUMAN EXPLANATION
+     ======================================================= */
+
+  let whyExplanation =
+    '';
+
+  if (
+    riskLevel === 'Extreme' ||
+    riskLevel === 'Very High'
+  ) {
+    whyExplanation =
+      `The model estimates a high environmental thermal load based on ${Math.round(temp)}°C temperature, ${Math.round(rh)}% relative humidity and ${Math.round(wind)} km/h wind. Prolonged strenuous exposure should be avoided or managed with frequent cooling breaks.`;
+  } else if (
+    riskLevel === 'High'
+  ) {
+    whyExplanation =
+      `The combination of ${Math.round(temp)}°C temperature and ${Math.round(rh)}% humidity is producing elevated thermal stress. Outdoor work may still be possible, but hydration, shade and recovery breaks become important.`;
+  } else if (
+    riskLevel === 'Moderate'
+  ) {
+    whyExplanation =
+      `The current conditions create some thermal strain, but they are not automatically a reason to remain indoors. Normal outdoor activity may be manageable with hydration and periodic cooling.`;
   } else {
-    whyExplanation = `Ambient atmospheric conditions are within a safe thermal equilibrium range. Evaporative and convective cooling are fully effective.`;
+    whyExplanation =
+      `The current combination of temperature, humidity and wind produces a relatively low environmental thermal load.`;
   }
 
   return {
-    heatStressScore: score,
+    heatStressScore,
+
     riskLevel,
+
     predictedUtci,
+
     predictedWbgt,
-    predictedHeatIndex: heatIndex,
+
+    predictedHeatIndex:
+      heatIndex,
+
     headline,
+
     physiologicalSummary,
-    contributingFactors: factors,
+
+    contributingFactors:
+      factors,
+
     whyExplanation,
-    modelVersion: trainedModel.modelVersion,
-    predictionTimestamp: new Date().toISOString(),
+
+    modelVersion:
+      trainedModel.modelVersion,
+
+    predictionTimestamp:
+      new Date().toISOString(),
   };
 }
 
-/**
- * Returns complete model validation and training metadata for Data & Science transparency
- */
-export function getModelValidationInfo(): ModelValidationInfo {
+/* =========================================================
+   MODEL INFORMATION
+   ========================================================= */
+
+export function getModelValidationInfo():
+  ModelValidationInfo {
   return {
-    modelVersion: trainedModel.modelVersion,
-    modelType: trainedModel.modelType,
-    trainedAt: trainedModel.trainedAt,
-    datasetName: trainedModel.datasetMetadata.name,
-    totalRecords: trainedModel.datasetMetadata.totalRecords,
-    citiesCovered: trainedModel.datasetMetadata.citiesCovered,
-    trainingPeriod: trainedModel.datasetMetadata.trainingSplit.period,
-    validationPeriod: trainedModel.datasetMetadata.validationSplit.period,
-    testPeriod: trainedModel.datasetMetadata.testSplit.period,
-    testMaeUtci: trainedModel.validationMetrics.testMaeUtci,
-    testRmseUtci: trainedModel.validationMetrics.testRmseUtci,
-    testR2Utci: trainedModel.validationMetrics.testR2Utci,
-    testMaeWbgt: trainedModel.validationMetrics.testMaeWbgt,
-    testRmseWbgt: trainedModel.validationMetrics.testRmseWbgt,
-    testR2Wbgt: trainedModel.validationMetrics.testR2Wbgt,
-    featureImportances: trainedModel.featureImportances,
-    modelComparison: trainedModel.modelComparison,
-    riskThresholds: trainedModel.riskThresholds,
+    modelVersion:
+      trainedModel.modelVersion,
+
+    modelType:
+      trainedModel.modelType,
+
+    trainedAt:
+      trainedModel.trainedAt,
+
+    datasetName:
+      trainedModel.datasetMetadata
+        .name,
+
+    totalRecords:
+      trainedModel.datasetMetadata
+        .totalRecords,
+
+    trainingPeriod:
+      trainedModel.datasetMetadata
+        .trainingPeriod,
+
+    validationPeriod:
+      trainedModel.datasetMetadata
+        .validationPeriod,
+
+    testPeriod:
+      trainedModel.datasetMetadata
+        .testPeriod,
+
+    testMae:
+      trainedModel.testMetrics
+        .mae,
+
+    testRmse:
+      trainedModel.testMetrics
+        .rmse,
+
+    testR2:
+      trainedModel.testMetrics
+        .r2,
+
+    featureImportances:
+      trainedModel.featureImportances
+        .map((item) => ({
+          feature:
+            item.feature,
+
+          relativePercent:
+            item.relativePercent,
+
+          unit:
+            getFeatureUnit(
+              item.feature
+            ),
+
+          rawWeight:
+            item.rawWeight,
+        })),
+
+    targetDefinition:
+      trainedModel.targetDefinition,
   };
+}
+
+/* =========================================================
+   FEATURE UNITS
+   ========================================================= */
+
+function getFeatureUnit(
+  feature: string
+): string {
+  switch (feature) {
+    case 'temperature':
+      return '°C';
+
+    case 'humidity':
+      return '%';
+
+    case 'dewPoint':
+      return '°C';
+
+    case 'windSpeed':
+      return 'km/h';
+
+    case 'windDirection':
+      return 'degrees';
+
+    case 'pressure':
+      return 'hPa';
+
+    case 'vaporPressure':
+      return 'kPa';
+
+    case 'tempHumidityInteraction':
+      return '°C·%';
+
+    case 'apparentTemperature':
+      return '°C';
+
+    case 'hourSin':
+    case 'hourCos':
+    case 'monthSin':
+    case 'monthCos':
+      return 'normalized';
+
+    default:
+      return '';
+  }
 }

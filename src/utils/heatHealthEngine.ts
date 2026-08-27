@@ -224,29 +224,53 @@ export function calculateWorstPeriod(
     return { worstPeriod: '12 PM – 4 PM', durationHours: 4 };
   }
 
-  // Find daytime hours (typically 8 AM to 8 PM) where apparent temp or temp is elevated
+  // Evaluate the first 24 hours with the same ML model used by the main risk score.
   const evaluatedHours = hourly.slice(0, 24);
 
-  // Find max stress hour
+  // Find the highest ML heat-stress hour.
   let maxStressIdx = 0;
-  let maxStressVal = -999;
+  let maxStressVal = -1;
 
   evaluatedHours.forEach((item, idx) => {
-    const stress = Math.max(item.temperature, item.apparentTemperature);
-    if (stress > maxStressVal) {
-      maxStressVal = stress;
+    const itemDate = new Date(item.time);
+    const ml = predictHeatStress({
+      temperature: item.temperature,
+      apparentTemperature: item.apparentTemperature,
+      relativeHumidity: item.relativeHumidity,
+      windSpeed: item.windSpeed ?? 0,
+      windDirection: undefined,
+      month: itemDate.getMonth() + 1,
+      hour: itemDate.getHours(),
+      weatherCode: item.weatherCode,
+    });
+
+    if (ml.heatStressScore > maxStressVal) {
+      maxStressVal = ml.heatStressScore;
       maxStressIdx = idx;
     }
   });
 
-  // Count consecutive hours where stress is within 3°C of max or >= 34°C
-  const threshold = Math.max(33, maxStressVal - 3.5);
+  // Count hours whose ML score is close to the day's peak score.
+  const threshold = Math.max(40, maxStressVal - 10);
   const highRiskIndices = evaluatedHours
-    .map((item, idx) => ({
-      idx,
-      stress: Math.max(item.temperature, item.apparentTemperature),
-      display: item.displayTime,
-    }))
+    .map((item, idx) => {
+      const itemDate = new Date(item.time);
+      const ml = predictHeatStress({
+        temperature: item.temperature,
+        apparentTemperature: item.apparentTemperature,
+        relativeHumidity: item.relativeHumidity,
+        windSpeed: item.windSpeed ?? 0,
+        windDirection: undefined,
+        month: itemDate.getMonth() + 1,
+        hour: itemDate.getHours(),
+        weatherCode: item.weatherCode,
+      });
+      return {
+        idx,
+        stress: ml.heatStressScore,
+        display: item.displayTime,
+      };
+    })
     .filter((h) => h.stress >= threshold);
 
   if (highRiskIndices.length === 0) {
@@ -761,17 +785,63 @@ export function analyzeHumanHeatImpact(
   // Build Safety Actions based on exact conditions
   const actions = buildSafetyActions(riskMeta.level, worstPeriod, nightRecovery.status, rh);
 
-  // Build 24-Hour Timeline using ML & biometeorology
-  const hourlyTimeline: HourlyHeatRiskPoint[] = (hourly || []).slice(0, 24).map((h, idx) => {
+  // Build 24-Hour Timeline using the same ML model as the main analysis.
+  const hourlyTimeline: HourlyHeatRiskPoint[] = (hourly || []).slice(0, 24).map((h) => {
+    const hDate = new Date(h.time);
     const hSolar = h.isDay ? (h.weatherCode === 0 ? 700 : 400) : 0;
-    const hHI = computeHeatIndex(h.temperature, h.relativeHumidity);
-    const hWBGT = computeWBGT(h.temperature, h.relativeHumidity, 6, hSolar);
-    const hUTCI = computeUTCI(h.temperature, h.relativeHumidity, 6, hSolar);
-    const hRisk = getHeatRiskLevel(h.temperature, h.apparentTemperature, hUTCI, hWBGT);
+    const hMl = predictHeatStress({
+      temperature: h.temperature,
+      apparentTemperature: h.apparentTemperature,
+      relativeHumidity: h.relativeHumidity,
+      windSpeed: h.windSpeed ?? 0,
+      windDirection: undefined,
+      month: hDate.getMonth() + 1,
+      hour: hDate.getHours(),
+      weatherCode: h.weatherCode,
+      solarRadiation: hSolar,
+    });
 
-    // Is this in the worst period window?
-    const isWorst =
-      Math.max(h.temperature, h.apparentTemperature) >= Math.max(34, temp - 3) && h.isDay;
+    const hHI = hMl.predictedHeatIndex || computeHeatIndex(h.temperature, h.relativeHumidity);
+    const hWBGT = hMl.predictedWbgt || computeWBGT(h.temperature, h.relativeHumidity, h.windSpeed ?? 0, hSolar);
+    const hUTCI = hMl.predictedUtci || computeUTCI(h.temperature, h.relativeHumidity, h.windSpeed ?? 0, hSolar);
+
+    // The ML score is the only source of the hourly risk level.
+    const hRisk = {
+      level: hMl.riskLevel,
+      score: hMl.heatStressScore,
+      dotColor:
+        hMl.riskLevel === 'Extreme'
+          ? '🟣'
+          : hMl.riskLevel === 'Very High'
+          ? '🔴'
+          : hMl.riskLevel === 'High'
+          ? '🟠'
+          : hMl.riskLevel === 'Moderate'
+          ? '🟡'
+          : '🟢',
+      badgeBg:
+        hMl.riskLevel === 'Extreme'
+          ? 'bg-purple-100'
+          : hMl.riskLevel === 'Very High'
+          ? 'bg-rose-100'
+          : hMl.riskLevel === 'High'
+          ? 'bg-orange-100'
+          : hMl.riskLevel === 'Moderate'
+          ? 'bg-amber-100'
+          : 'bg-emerald-100',
+      badgeColor:
+        hMl.riskLevel === 'Extreme'
+          ? 'text-purple-800'
+          : hMl.riskLevel === 'Very High'
+          ? 'text-rose-800'
+          : hMl.riskLevel === 'High'
+          ? 'text-orange-800'
+          : hMl.riskLevel === 'Moderate'
+          ? 'text-amber-800'
+          : 'text-emerald-800',
+    };
+
+    const isWorst = h.isDay && hMl.heatStressScore >= 40;
 
     let hAdvice = 'Safe for outdoor activities';
     if (hRisk.level === 'Extreme' || hRisk.level === 'Very High') {
@@ -785,11 +855,11 @@ export function analyzeHumanHeatImpact(
     return {
       time: h.time,
       displayTime: h.displayTime,
-      hour: new Date(h.time).getHours(),
+      hour: hDate.getHours(),
       temperature: h.temperature,
       apparentTemperature: h.apparentTemperature,
       relativeHumidity: h.relativeHumidity,
-      windSpeed: 6,
+      windSpeed: h.windSpeed ?? 0,
       solarRadiation: hSolar,
       heatIndex: hHI,
       wbgt: hWBGT,
@@ -803,27 +873,118 @@ export function analyzeHumanHeatImpact(
     };
   });
 
-  // Build 5-Day Human Risk Forecast
+  // Build 5-Day Human Risk Forecast using the highest ML stress condition available for each day.
   const next5Days: DailyHeatRiskForecast[] = (daily || []).slice(0, 5).map((d, dIdx) => {
     const maxT = d.temperatureMax;
     const minT = d.temperatureMin;
     const maxApp = d.apparentTemperatureMax;
-    const dHI = computeHeatIndex(maxT, 50);
-    const dWBGT = computeWBGT(maxT, 50, 7, 700);
-    const dUTCI = computeUTCI(maxT, 50, 7, 700);
-    const dRisk = getHeatRiskLevel(maxT, maxApp, dUTCI, dWBGT);
 
-    let dWorst = '12 PM – 4 PM';
-    let dDuration = 4;
-    if (maxT >= 40) {
-      dWorst = '11 AM – 5 PM';
-      dDuration = 6;
-    } else if (maxT >= 37) {
-      dWorst = '12 PM – 4 PM';
-      dDuration = 5;
-    } else if (maxT < 32) {
-      dWorst = '1 PM – 3 PM';
-      dDuration = 2;
+    const dayHours = (hourly || []).filter((h) => {
+      const hDate = new Date(h.time);
+      const hDateKey = hDate.toISOString().slice(0, 10);
+      return hDateKey === d.date;
+    });
+
+    let bestHourly = dayHours[0];
+    let bestMl = bestHourly
+      ? predictHeatStress({
+          temperature: bestHourly.temperature,
+          apparentTemperature: bestHourly.apparentTemperature,
+          relativeHumidity: bestHourly.relativeHumidity,
+          windSpeed: bestHourly.windSpeed ?? 0,
+          windDirection: undefined,
+          month: new Date(bestHourly.time).getMonth() + 1,
+          hour: new Date(bestHourly.time).getHours(),
+          weatherCode: bestHourly.weatherCode,
+        })
+      : predictHeatStress({
+          temperature: maxT,
+          apparentTemperature: maxApp,
+          relativeHumidity: 50,
+          windSpeed: 0,
+          month: new Date(`${d.date}T12:00:00`).getMonth() + 1,
+          hour: 12,
+          weatherCode: d.weatherCode,
+        });
+
+    for (const h of dayHours.slice(1)) {
+      const hDate = new Date(h.time);
+      const candidate = predictHeatStress({
+        temperature: h.temperature,
+        apparentTemperature: h.apparentTemperature,
+        relativeHumidity: h.relativeHumidity,
+        windSpeed: h.windSpeed ?? 0,
+        windDirection: undefined,
+        month: hDate.getMonth() + 1,
+        hour: hDate.getHours(),
+        weatherCode: h.weatherCode,
+      });
+      if (candidate.heatStressScore > bestMl.heatStressScore) {
+        bestHourly = h;
+        bestMl = candidate;
+      }
+    }
+
+    const dRisk = {
+      level: bestMl.riskLevel,
+      score: bestMl.heatStressScore,
+      dotColor:
+        bestMl.riskLevel === 'Extreme'
+          ? '🟣'
+          : bestMl.riskLevel === 'Very High'
+          ? '🔴'
+          : bestMl.riskLevel === 'High'
+          ? '🟠'
+          : bestMl.riskLevel === 'Moderate'
+          ? '🟡'
+          : '🟢',
+      badgeBg:
+        bestMl.riskLevel === 'Extreme'
+          ? 'bg-purple-100'
+          : bestMl.riskLevel === 'Very High'
+          ? 'bg-rose-100'
+          : bestMl.riskLevel === 'High'
+          ? 'bg-orange-100'
+          : bestMl.riskLevel === 'Moderate'
+          ? 'bg-amber-100'
+          : 'bg-emerald-100',
+      badgeColor:
+        bestMl.riskLevel === 'Extreme'
+          ? 'text-purple-800'
+          : bestMl.riskLevel === 'Very High'
+          ? 'text-rose-800'
+          : bestMl.riskLevel === 'High'
+          ? 'text-orange-800'
+          : bestMl.riskLevel === 'Moderate'
+          ? 'text-amber-800'
+          : 'text-emerald-800',
+    };
+
+    const dHI = bestMl.predictedHeatIndex;
+    const dWBGT = bestMl.predictedWbgt;
+    const dUTCI = bestMl.predictedUtci;
+
+    let dWorst = bestHourly?.displayTime || '12 PM – 4 PM';
+    let dDuration = bestHourly ? 1 : 4;
+    if (bestHourly && dayHours.length > 1) {
+      const highHours = dayHours.filter((h) => {
+        const hDate = new Date(h.time);
+        const ml = predictHeatStress({
+          temperature: h.temperature,
+          apparentTemperature: h.apparentTemperature,
+          relativeHumidity: h.relativeHumidity,
+          windSpeed: h.windSpeed ?? 0,
+          windDirection: undefined,
+          month: hDate.getMonth() + 1,
+          hour: hDate.getHours(),
+          weatherCode: h.weatherCode,
+        });
+        return ml.heatStressScore >= Math.max(40, bestMl.heatStressScore - 10);
+      });
+      if (highHours.length > 0) {
+        dWorst = `${highHours[0].displayTime} – ${highHours[highHours.length - 1].displayTime}`;
+        dDuration = Math.max(1, highHours.length);
+      }
     }
 
     let dAdvice = 'Maintain normal hydration';
