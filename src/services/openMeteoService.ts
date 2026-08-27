@@ -347,26 +347,13 @@ export async function reverseGeocode(latitude: number, longitude: number): Promi
         const state = addr.state || '';
         const country = addr.country || 'India';
 
-        // Build clean, accurate locality name
-        let primaryName = '';
-        if (locality && mandal && locality.toLowerCase() !== mandal.toLowerCase()) {
-          primaryName = `${locality}, ${mandal}`;
-        } else if (locality && district && locality.toLowerCase() !== district.toLowerCase()) {
-          primaryName = `${locality}, ${district}`;
-        } else if (locality) {
-          primaryName = locality;
-        } else if (mandal && district && mandal.toLowerCase() !== district.toLowerCase()) {
-          primaryName = `${mandal}, ${district}`;
-        } else if (mandal) {
-          primaryName = mandal;
-        } else if (cityOrTown) {
-          primaryName = cityOrTown;
-        } else if (district) {
-          primaryName = district;
-        } else {
-          // If no recognized place names, use exact coordinates
-          primaryName = `${latitude.toFixed(4)}°N, ${longitude.toFixed(4)}°E`;
-        }
+        // Set primary display name to the exact locality detected
+        const primaryName =
+          locality ||
+          mandal ||
+          cityOrTown ||
+          district ||
+          `${latitude.toFixed(5)}°, ${longitude.toFixed(5)}°`;
 
         const city = cityOrTown || district || mandal || locality || 'Selected Location';
 
@@ -381,7 +368,7 @@ export async function reverseGeocode(latitude: number, longitude: number): Promi
           country,
         };
 
-        console.log('[HeatShield Location] Reverse geocoded location:', result.locationName, `(District: ${result.district || ''}, State: ${result.state || ''})`);
+        console.log('[HeatShield Location] Reverse geocoded location:', result.locality, `(District: ${result.district || ''}, State: ${result.state || ''})`);
         return result;
       }
     }
@@ -400,10 +387,7 @@ export async function reverseGeocode(latitude: number, longitude: number): Promi
       const state = bdcData.principalSubdivision || '';
       const country = bdcData.countryName || 'India';
 
-      let primaryName = locality || district || `${latitude.toFixed(4)}°N, ${longitude.toFixed(4)}°E`;
-      if (locality && district && locality.toLowerCase() !== district.toLowerCase()) {
-        primaryName = `${locality}, ${district}`;
-      }
+      const primaryName = locality || district || `${latitude.toFixed(5)}°, ${longitude.toFixed(5)}°`;
 
       const result = {
         locationName: primaryName,
@@ -414,7 +398,7 @@ export async function reverseGeocode(latitude: number, longitude: number): Promi
         country,
       };
 
-      console.log('[HeatShield Location] Reverse geocoded location (via BDC):', result.locationName);
+      console.log('[HeatShield Location] Reverse geocoded location (via BDC):', result.locality);
       return result;
     }
   } catch (bdcErr) {

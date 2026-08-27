@@ -277,7 +277,7 @@ export const InteractiveLocationMap: React.FC<InteractiveLocationMapProps> = ({
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search for a city, area or place (e.g. Hyderabad, Banjara Hills)..."
+            placeholder="Search for any locality, village, town, or city..."
             className="w-full pl-10 pr-10 py-2.5 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-rose-500 shadow-sm"
           />
           {isSearching && (

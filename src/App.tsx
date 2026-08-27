@@ -70,6 +70,7 @@ export function App() {
     } catch (e) {}
     return null;
   });
+  const [gpsError, setGpsError] = useState<'PERMISSION_DENIED' | 'POSITION_UNAVAILABLE' | 'TIMEOUT' | 'UNKNOWN' | null>(null);
 
   const [savedLocations, setSavedLocations] = useState<SavedLocationItem[]>(() => {
     try {
@@ -110,7 +111,8 @@ export function App() {
           }
           setUserProfile(profile);
 
-          if (profile?.selectedLocation) {
+          if (profile?.selectedLocation && !activeLocation) {
+            // Only use saved location if no live GPS was acquired in current session
             setActiveLocation(profile.selectedLocation);
             localStorage.setItem('heatshield_active_loc', JSON.stringify(profile.selectedLocation));
           }
@@ -183,11 +185,13 @@ export function App() {
   const requestGpsLocation = useCallback(async () => {
     if (!navigator.geolocation) {
       console.warn('[HeatShield Location] Geolocation is not supported by your browser.');
+      setGpsError('POSITION_UNAVAILABLE');
       setShowLocationModal(true);
       return;
     }
 
     setIsLoadingWeather(true);
+    setGpsError(null);
     setWeatherData(null); // Clear previous weather to ensure no old data is shown
     console.log('[HeatShield Location] GPS permission: requesting...');
 
@@ -220,6 +224,7 @@ export function App() {
           setActiveLocation(newLocation);
           setShowLocationModal(false);
           setIsOnboardingLocation(false);
+          setGpsError(null);
 
           try {
             localStorage.setItem('heatshield_active_loc', JSON.stringify(newLocation));
@@ -233,9 +238,9 @@ export function App() {
           const fallbackLocation: UserLocation = {
             latitude,
             longitude,
-            locationName: `${latitude.toFixed(4)}°N, ${longitude.toFixed(4)}°E`,
-            locality: 'Live GPS Location',
-            city: 'Live Coordinates',
+            locationName: `${latitude.toFixed(5)}°, ${longitude.toFixed(5)}°`,
+            locality: `${latitude.toFixed(5)}°, ${longitude.toFixed(5)}°`,
+            city: 'Live GPS Coordinates',
             country: 'India',
             accuracy,
             source: 'gps',
@@ -244,6 +249,7 @@ export function App() {
           setActiveLocation(fallbackLocation);
           setShowLocationModal(false);
           setIsOnboardingLocation(false);
+          setGpsError(null);
         } finally {
           setIsLoadingWeather(false);
         }
@@ -251,9 +257,15 @@ export function App() {
       (error) => {
         console.warn('[HeatShield Location] GPS error:', error);
         setIsLoadingWeather(false);
-        // If GPS fails on initial attempt, open setup modal to prompt user
-        setIsOnboardingLocation(true);
-        setShowLocationModal(true);
+        if (error.code === error.PERMISSION_DENIED) {
+          setGpsError('PERMISSION_DENIED');
+        } else if (error.code === error.POSITION_UNAVAILABLE) {
+          setGpsError('POSITION_UNAVAILABLE');
+        } else if (error.code === error.TIMEOUT) {
+          setGpsError('TIMEOUT');
+        } else {
+          setGpsError('UNKNOWN');
+        }
       },
       {
         enableHighAccuracy: true,
@@ -420,7 +432,7 @@ export function App() {
           {!activeLocation && (
             <div className="max-w-xl mx-auto my-8 p-6 sm:p-8 bg-white rounded-3xl border border-[#DCE6F2] shadow-xs text-center space-y-6">
               <div className="w-16 h-16 rounded-3xl bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-600 mx-auto shadow-xs">
-                <Compass className="w-8 h-8 animate-pulse" />
+                <Compass className={`w-8 h-8 ${isLoadingWeather ? 'animate-spin' : 'animate-pulse'}`} />
               </div>
 
               <div className="space-y-2">
@@ -429,48 +441,74 @@ export function App() {
                   <span>KNOW THE HEAT. STAY SAFE.</span>
                 </div>
                 <h2 className="text-xl sm:text-2xl font-bold text-[#172033]">
-                  Allow HeatShield to use your location
+                  {gpsError === 'PERMISSION_DENIED'
+                    ? 'Location access is disabled.'
+                    : gpsError === 'TIMEOUT'
+                    ? 'Location detection timed out. Please try again.'
+                    : gpsError === 'POSITION_UNAVAILABLE'
+                    ? 'We couldn’t detect your current location.'
+                    : 'Location not detected'}
                 </h2>
                 <p className="text-xs sm:text-sm text-[#64748B] max-w-md mx-auto">
-                  HeatShield computes real human physiological heat stress, WBGT, and thermal recovery from the actual environmental conditions around your exact coordinates.
+                  {gpsError === 'PERMISSION_DENIED'
+                    ? 'Location access is disabled in your browser. Enable location permissions or select your place manually.'
+                    : gpsError === 'TIMEOUT'
+                    ? 'The GPS signal took too long to respond. Tap Try Again or search for your location.'
+                    : gpsError === 'POSITION_UNAVAILABLE'
+                    ? 'Unable to acquire satellite GPS fix from your device. Please try again or search your locality.'
+                    : 'HeatShield requires your location coordinates to compute real human physiological heat stress, WBGT, and thermal recovery.'}
                 </p>
               </div>
 
               <div className="space-y-2.5 pt-2 max-w-sm mx-auto">
                 <button
                   id="btn-onboarding-use-gps"
-                  onClick={requestGpsLocation}
+                  onClick={() => {
+                    setGpsError(null);
+                    requestGpsLocation();
+                  }}
                   disabled={isLoadingWeather}
                   className="w-full py-3 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 active:scale-[0.99] text-white font-bold text-sm shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
                 >
                   {isLoadingWeather ? (
                     <>
                       <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>Detecting high-accuracy GPS...</span>
+                      <span>Acquiring High-Accuracy GPS...</span>
                     </>
                   ) : (
                     <>
                       <Navigation className="w-4 h-4" />
-                      <span>Use My Current Location</span>
+                      <span>{gpsError ? 'Try Again' : 'Use My Current Location'}</span>
                     </>
                   )}
                 </button>
 
                 <button
-                  id="btn-onboarding-choose-manual"
+                  id="btn-onboarding-search-manual"
                   onClick={() => {
                     setIsOnboardingLocation(false);
                     setShowLocationModal(true);
                   }}
                   className="w-full py-2.5 px-4 rounded-xl bg-white hover:bg-slate-50 border border-[#DCE6F2] text-[#172033] font-semibold text-xs transition-colors cursor-pointer"
                 >
-                  Choose Location Manually
+                  Search Location
+                </button>
+
+                <button
+                  id="btn-onboarding-map-manual"
+                  onClick={() => {
+                    setIsOnboardingLocation(false);
+                    setShowLocationModal(true);
+                  }}
+                  className="w-full py-2.5 px-4 rounded-xl bg-white hover:bg-slate-50 border border-[#DCE6F2] text-[#172033] font-semibold text-xs transition-colors cursor-pointer"
+                >
+                  Choose on Map
                 </button>
               </div>
 
               <div className="pt-2 text-[11px] text-[#94A3B8] border-t border-slate-100 flex items-center justify-center gap-1.5">
                 <MapPin className="w-3.5 h-3.5 text-blue-600" />
-                <span>No hardcoded or approximate city fallbacks. 100% genuine meteorological data.</span>
+                <span>No hardcoded or approximate city fallbacks. 100% genuine GPS & meteorological stream.</span>
               </div>
             </div>
           )}

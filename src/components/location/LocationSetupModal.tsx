@@ -309,10 +309,10 @@ export const LocationSetupModal: React.FC<LocationSetupModalProps> = ({
                     </div>
                     <div>
                       <h4 className="font-bold text-amber-900 text-sm">
-                        Location access is turned off.
+                        Location access is disabled.
                       </h4>
                       <p className="text-xs text-amber-800 mt-1">
-                        Please grant location permission in your browser or device settings to enable automatic GPS tracking, or select your location manually.
+                        Please enable location access in your browser or device settings to allow GPS detection, or select your location below.
                       </p>
                     </div>
                   </div>
@@ -323,14 +323,14 @@ export const LocationSetupModal: React.FC<LocationSetupModalProps> = ({
                       className="py-2 px-3.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer shadow-xs"
                     >
                       <RefreshCw className="w-3.5 h-3.5" />
-                      <span>Allow Location (Try Again)</span>
+                      <span>Try Again</span>
                     </button>
                     <button
                       onClick={() => setActiveTab('search')}
                       className="py-2 px-3.5 rounded-xl bg-white hover:bg-slate-50 border border-amber-200 text-amber-900 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
                     >
                       <Search className="w-3.5 h-3.5" />
-                      <span>Search Manually</span>
+                      <span>Search Location</span>
                     </button>
                     <button
                       onClick={() => setActiveTab('map')}
@@ -352,12 +352,12 @@ export const LocationSetupModal: React.FC<LocationSetupModalProps> = ({
                     </div>
                     <div>
                       <h4 className="font-bold text-rose-900 text-sm">
-                        {gpsErrorType === 'POSITION_UNAVAILABLE'
-                          ? 'Your device location could not be detected.'
-                          : 'We couldn’t detect your location.'}
+                        {gpsErrorType === 'TIMEOUT'
+                          ? 'Location detection timed out. Please try again.'
+                          : 'We couldn’t detect your current location.'}
                       </h4>
                       <p className="text-xs text-rose-800 mt-1">
-                        Please check that location services / GPS are enabled and try again, or search for your locality directly.
+                        Please check that GPS / location services are active on your device, or search for your place.
                       </p>
                     </div>
                   </div>
@@ -375,7 +375,7 @@ export const LocationSetupModal: React.FC<LocationSetupModalProps> = ({
                       className="py-2 px-3.5 rounded-xl bg-white hover:bg-slate-50 border border-rose-200 text-rose-900 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
                     >
                       <Search className="w-3.5 h-3.5" />
-                      <span>Search Manually</span>
+                      <span>Search Location</span>
                     </button>
                     <button
                       onClick={() => setActiveTab('map')}

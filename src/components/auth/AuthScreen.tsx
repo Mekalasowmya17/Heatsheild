@@ -60,7 +60,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthSuccess, onSkip })
       case 'auth/email-already-in-use':
         return 'An account with this email already exists. You can sign in below instead.';
       case 'auth/operation-not-allowed':
-        return 'Email/Password sign-up is not enabled in Firebase for this project. Please use "Continue with Google" or "Instant Access" below.';
+        return 'Email/Password authentication is disabled in this Firebase project settings. Use Instant Guest Access below.';
+      case 'auth/unauthorized-domain':
+        return `This preview domain (${typeof window !== 'undefined' ? window.location.hostname : 'run.app'}) is not yet added to Firebase Authorized Domains. Use Instant Guest Access below.`;
       case 'auth/weak-password':
         return 'Password should be at least 6 characters long.';
       case 'auth/network-request-failed':
